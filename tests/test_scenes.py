@@ -111,3 +111,18 @@ def test_arm_follows_command_better_with_higher_gain():
         return np.sqrt(np.mean((traj.qpos - cmd) ** 2))
 
     assert tracking_error(80.0) < tracking_error(5.0)
+
+
+@pytest.mark.parametrize("name", sorted(SCENES))
+def test_tracked_point_is_consistent_with_recorded_state(name):
+    """The tracked position must belong to the same instant as qpos (used for rendering)."""
+    import mujoco
+
+    scene = get_scene(name)
+    traj = scene.rollout(duration=0.5, fps=30)
+    model, data, _ = scene.build()
+    site = model.site(scene.tracked).id
+    for q, p in zip(traj.qpos, traj.pos):
+        data.qpos[:] = q
+        mujoco.mj_kinematics(model, data)
+        assert data.site_xpos[site] == pytest.approx(p, abs=1e-9)

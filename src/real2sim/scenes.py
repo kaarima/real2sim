@@ -202,6 +202,8 @@ class Scene:
                 for _ in range(substeps):
                     self._control(model, data, p)
                     mujoco.mj_step(model, data)
+                # mj_step leaves site_xpos at the pre-integration state: refresh it
+                mujoco.mj_kinematics(model, data)
             t[i] = data.time
             pos[i] = data.site_xpos[site]
             qpos[i] = data.qpos
@@ -230,9 +232,10 @@ class SlidingBlock(Scene):
       <freejoint/>
       <geom name="block" type="box" size="0.05 0.05 0.05" mass="{p['mass']}" material="body"
             friction="{p['friction']} 0.005 0.0001"/>
-      <geom name="marker_geom" type="sphere" size="0.02" pos="0 0 0.05" material="marker"
+      <!-- marker ball sits on the top face so it is never half hidden by the block -->
+      <geom name="marker_geom" type="sphere" size="0.02" pos="0 0 0.07" material="marker"
             contype="0" conaffinity="0" mass="0"/>
-      <site name="marker" pos="0 0 0.05" size="0.005"/>
+      <site name="marker" pos="0 0 0.07" size="0.005"/>
     </body>"""
 
     def _init(self, model, data, p):
