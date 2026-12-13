@@ -13,6 +13,7 @@ simple colour tracker (M3) can follow it in rendered or real videos.
 
 from __future__ import annotations
 
+import functools
 import math
 from dataclasses import dataclass, field
 from typing import Callable, Iterable, Mapping
@@ -118,6 +119,7 @@ class Scene:
     tracked: str = ""  # name of a site whose world position is tracked
     default_duration: float = 2.0
     default_camera: CameraSpec = CameraSpec()
+    timestep: float = TIMESTEP
 
     # -- parameters -----------------------------------------------------------------
     def defaults(self) -> dict[str, float]:
@@ -159,7 +161,7 @@ class Scene:
         cams = "\n    ".join(c.mjcf() for c in cameras)
         return f"""
 <mujoco model="{self.name}">
-  <option timestep="{TIMESTEP:.12g}"/>
+  <option timestep="{self.timestep:.12g}"/>
   {_VISUAL}
   {_ASSETS}
   <worldbody>
@@ -250,6 +252,10 @@ class BouncingBall(Scene):
     default_duration = 2.0
     radius = 0.04
     contact_stiffness = 2.0e5  # 1/s^2, contact lasts ~ pi/sqrt(k) ~ 7 ms
+    # A 7 ms contact spans only ~4 steps at 1/600 s, and the bounce height then depends
+    # on where the impact falls between steps (restitution ripple of +-10 %). 1/2400 s
+    # resolves the contact with ~17 steps and brings the ripple down to ~+-2 %.
+    timestep = 1.0 / 2400.0
     params = (
         ParamSpec("mass", 0.1, 0.01, 1.0, log=True, unit="kg"),
         ParamSpec("restitution", 0.7, 0.05, 0.95),
@@ -260,14 +266,53 @@ class BouncingBall(Scene):
     default_camera = CameraSpec(pos=(0.3, -1.7, 0.5), lookat=(0.3, 0.0, 0.42))
 
     @staticmethod
-    def damping_ratio(restitution: float) -> float:
-        """Damping ratio of a linear spring-damper contact whose bounce has restitution e.
+    def linear_damping_ratio(restitution: float) -> float:
+        """Damping ratio of a *bilateral* spring-damper with coefficient of restitution e.
 
         For an underdamped oscillator e = exp(-zeta*pi/sqrt(1-zeta^2)), so
-        zeta = -ln(e) / sqrt(pi^2 + ln(e)^2).
+        zeta = -ln(e) / sqrt(pi^2 + ln(e)^2). A contact can only push, so the ball
+        leaves the ground earlier than this model assumes and bounces higher;
+        :meth:`damping_ratio` corrects for that numerically.
         """
         le = math.log(restitution)
         return -le / math.sqrt(math.pi**2 + le**2)
+
+    @classmethod
+    def measured_restitution(cls, zeta: float, impact_speed: float = 3.0) -> float:
+        """Simulate one vertical impact (with gravity) at damping ratio ``zeta``; return v_out / v_in."""
+        k = cls.contact_stiffness
+        xml = f"""
+<mujoco><option timestep="{cls.timestep:.12g}"/>
+  <worldbody><geom type="plane" size="1 1 0.1"/>
+    <body pos="0 0 {cls.radius + 0.01}"><freejoint/>
+      <geom type="sphere" size="{cls.radius}" mass="0.1" solref="{-k:.6g} {-2 * zeta * math.sqrt(k):.6g}"
+            solimp="0.99 0.99 0.001"/>
+    </body></worldbody></mujoco>"""
+        model = mujoco.MjModel.from_xml_string(xml)
+        data = mujoco.MjData(model)
+        data.qvel[2] = -impact_speed
+        v_out = 0.0
+        for _ in range(int(0.1 / model.opt.timestep)):
+            mujoco.mj_step(model, data)
+            v_out = max(v_out, data.qvel[2])
+        return v_out / impact_speed
+
+    @classmethod
+    @functools.lru_cache(maxsize=1)
+    def _restitution_table(cls) -> tuple[np.ndarray, np.ndarray]:
+        zetas = np.concatenate([[0.0], np.geomspace(0.005, 1.2, 60)])  # monotone range
+        es = np.array([cls.measured_restitution(z) for z in zetas])
+        return zetas, es
+
+    @classmethod
+    def damping_ratio(cls, restitution: float) -> float:
+        """Contact damping ratio that gives the requested coefficient of restitution.
+
+        Inverts the simulated e(zeta) curve of the unilateral MuJoCo contact (cached).
+        """
+        zetas, es = cls._restitution_table()
+        # es decreases with zeta; np.interp needs increasing x
+        return float(np.interp(restitution, es[::-1], zetas[::-1]))
 
     def _body(self, p):
         # direct (negative) solref: reference acceleration = -k*penetration - b*velocity,

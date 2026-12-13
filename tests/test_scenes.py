@@ -72,7 +72,7 @@ def test_bounce_height_ratio_matches_restitution(e):
     )
     peaks = _bounce_peaks(traj.pos[:, 2] - ball.radius)
     measured = math.sqrt(peaks[0] / (h0 - ball.radius))  # e = sqrt(h1 / h0)
-    assert measured == pytest.approx(e, abs=0.05)
+    assert measured == pytest.approx(e, abs=0.03)
 
 
 def test_rolling_cylinder_rolls_straight_and_resistance_slows_it():
@@ -126,3 +126,17 @@ def test_tracked_point_is_consistent_with_recorded_state(name):
         data.qpos[:] = q
         mujoco.mj_kinematics(model, data)
         assert data.site_xpos[site] == pytest.approx(p, abs=1e-9)
+
+
+def test_bounce_does_not_depend_on_impact_phase_within_a_timestep():
+    """Tiny changes of drop height shift the impact between solver steps; the effective
+    restitution must stay smooth, otherwise identification sees a rugged loss."""
+    ball = BouncingBall()
+    effective = []
+    for h0 in np.linspace(0.99, 1.01, 7):
+        traj = ball.rollout({"restitution": 0.6, "drop_height": h0, "air_drag": 1e-4, "lateral_velocity": 0.0},
+                            duration=0.9, fps=600)
+        z = traj.pos[:, 2] - ball.radius
+        i = int(np.argmin(z))
+        effective.append(math.sqrt(z[i:].max() / (h0 - ball.radius)))
+    assert np.ptp(effective) < 0.05
