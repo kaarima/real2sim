@@ -27,7 +27,9 @@ _ASSETS = """
   <asset>
     <texture name="grid" type="2d" builtin="checker" rgb1="0.82 0.82 0.80" rgb2="0.62 0.62 0.60"
              width="512" height="512"/>
-    <material name="floor" texture="grid" texrepeat="8 8" reflectance="0"/>
+    <texture name="sky" type="skybox" builtin="gradient" rgb1="0.80 0.86 0.92" rgb2="0.45 0.55 0.68"
+             width="256" height="256"/>
+    <material name="floor" texture="grid" texrepeat="10 10" reflectance="0.05"/>
     <material name="marker" rgba="{marker}"/>
     <material name="body" rgba="0.25 0.35 0.55 1"/>
   </asset>
@@ -36,7 +38,8 @@ _ASSETS = """
 _VISUAL = """
   <visual>
     <global offwidth="1280" offheight="960"/>
-    <headlight ambient="0.45 0.45 0.45" diffuse="0.5 0.5 0.5" specular="0 0 0"/>
+    <headlight ambient="0.35 0.35 0.35" diffuse="0.35 0.35 0.35" specular="0 0 0"/>
+    <quality shadowsize="2048"/>
   </visual>
 """
 
@@ -160,7 +163,7 @@ class Scene:
   {_VISUAL}
   {_ASSETS}
   <worldbody>
-    <light pos="0.5 -0.5 3" dir="0 0.2 -1" diffuse="0.6 0.6 0.6"/>
+    <light pos="0.5 -1.0 3" dir="0 0.3 -1" diffuse="0.55 0.55 0.55" castshadow="true"/>
     <geom name="floor" type="plane" size="10 10 0.1" material="floor" friction="{self.floor_friction(p)}"/>
     {cams}
     {self._body(p)}
@@ -219,7 +222,7 @@ class SlidingBlock(Scene):
         ParamSpec("friction", 0.3, 0.05, 1.0, log=True),
         ParamSpec("initial_velocity", 2.0, 0.5, 4.0, unit="m/s"),
     )
-    default_camera = CameraSpec(pos=(0.35, -1.6, 0.55), lookat=(0.35, 0.0, 0.05))
+    default_camera = CameraSpec(pos=(0.35, -1.0, 0.4), lookat=(0.35, 0.0, 0.05))
 
     def _body(self, p):
         return f"""
@@ -251,7 +254,7 @@ class BouncingBall(Scene):
         ParamSpec("lateral_velocity", 0.3, 0.0, 1.0, unit="m/s"),
         ParamSpec("air_drag", 0.01, 1e-4, 0.5, log=True, unit="N s/m"),
     )
-    default_camera = CameraSpec(pos=(0.3, -2.4, 0.5), lookat=(0.3, 0.0, 0.45))
+    default_camera = CameraSpec(pos=(0.3, -1.7, 0.5), lookat=(0.3, 0.0, 0.42))
 
     @staticmethod
     def damping_ratio(restitution: float) -> float:
@@ -297,7 +300,7 @@ class RollingCylinder(Scene):
         ParamSpec("rolling_friction", 0.002, 1e-4, 0.02, log=True, unit="m"),
         ParamSpec("initial_velocity", 1.0, 0.3, 2.0, unit="m/s"),
     )
-    default_camera = CameraSpec(pos=(0.6, -2.2, 0.5), lookat=(0.6, 0.0, 0.05))
+    default_camera = CameraSpec(pos=(0.55, -1.3, 0.35), lookat=(0.55, 0.0, 0.05))
 
     def _body(self, p):
         r = self.radius
@@ -334,7 +337,7 @@ class Pendulum(Scene):
         ParamSpec("frictionloss", 0.005, 1e-5, 0.1, log=True, unit="N m"),
         ParamSpec("initial_angle", 1.0, 0.1, 2.5, unit="rad"),
     )
-    default_camera = CameraSpec(pos=(0.0, -2.4, 0.7), lookat=(0.0, 0.0, 0.7))
+    default_camera = CameraSpec(pos=(0.0, -1.4, 0.8), lookat=(0.0, 0.0, 0.72))
 
     def _body(self, p):
         L = p["length"]
@@ -367,7 +370,7 @@ class TwoLinkArm(Scene):
         ParamSpec("damping", 0.05, 1e-3, 1.0, log=True, unit="N m s/rad"),
         ParamSpec("kp", 10.0, 1.0, 100.0, log=True, unit="N m/rad"),
     )
-    default_camera = CameraSpec(pos=(0.0, -2.2, 0.6), lookat=(0.0, 0.0, 0.6))
+    default_camera = CameraSpec(pos=(0.1, -1.7, 0.75), lookat=(0.1, 0.0, 0.65))
 
     @staticmethod
     def command(t: float) -> tuple[float, float]:
