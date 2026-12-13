@@ -335,7 +335,7 @@ def laplace(
     u: Sequence[float],
     noise_std: float | None = None,
     h: float = 1e-2,
-    rcond: float = 1e-6,
+    rcond: float = 1e-3,
 ) -> Posterior:
     """Laplace approximation for a least-squares fit: cov = sigma^2 (J^T J)^-1.
 
@@ -343,7 +343,12 @@ def laplace(
     sigma the per-coordinate observation noise (estimated from the residuals when not
     given). Directions with eigenvalues below ``rcond * max`` are treated as not
     identified: they are reported in ``unidentified`` and given the prior width
-    (the full parameter range) instead of an infinite variance.
+    (the full parameter range) instead of an infinite variance. ``rcond`` is loose
+    (1e-3) because finite differences with the coarse step needed for contact scenes
+    turn exact symmetries into eigenvalues of ~1e-4 rather than 0.
+
+    Caveat: on contact-rich motions (bounces) the loss is rugged at small scales, the
+    optimum sits in one of many narrow wells, and these intervals are overconfident.
     """
     u = np.clip(np.asarray(u, float), h, 1 - h)
     specs = list(problem.specs)
