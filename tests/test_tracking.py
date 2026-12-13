@@ -1,0 +1,78 @@
+import colorsys
+
+import numpy as np
+import pytest
+
+from real2sim.tracking import ColorSpec, KalmanCV2D, read_video, rgb_to_hsv, track_marker, write_video
+
+
+def draw_frames(centres, size=(120, 160), radius=4.0, color=(230, 25, 25), distractor=None):
+    h, w = size
+    yy, xx = np.mgrid[0:h, 0:w] + 0.5
+    frames = np.full((len(centres), h, w, 3), 200, np.uint8)
+    for f, c in zip(frames, centres):
+        if c is not None:
+            f[(xx - c[0]) ** 2 + (yy - c[1]) ** 2 <= radius**2] = color
+        if distractor is not None:
+            f[(xx - distractor[0]) ** 2 + (yy - distractor[1]) ** 2 <= radius**2] = color
+    return frames
+
+
+def test_rgb_to_hsv_matches_colorsys():
+    rng = np.random.default_rng(0)
+    px = rng.integers(0, 256, size=(200, 3))
+    ours = rgb_to_hsv(px.astype(np.uint8))
+    for p, o in zip(px, ours):
+        h, s, v = colorsys.rgb_to_hsv(*(p / 255.0))
+        if s > 0:
+            assert o[0] == pytest.approx(360 * h % 360, abs=1e-6)
+        assert o[1] == pytest.approx(s) and o[2] == pytest.approx(v)
+
+
+def test_red_mask_wraps_around_hue_zero():
+    img = np.array([[[255, 0, 20], [255, 20, 0], [0, 255, 0], [128, 128, 128]]], np.uint8)
+    assert ColorSpec().mask(img).tolist() == [[True, True, False, False]]
+    assert ColorSpec(hue=120).mask(img).tolist() == [[False, False, True, False]]
+
+
+def test_kalman_follows_constant_velocity():
+    kf = KalmanCV2D(dt=0.1, accel_std=1.0, meas_std=0.5)
+    for k in range(30):
+        if kf.x is not None:
+            kf.predict()
+        kf.update(np.array([10 + 3.0 * k, 5 - 1.0 * k]))
+    assert kf.x[2:] == pytest.approx([30.0, -10.0], rel=0.02)
+
+
+def test_tracks_moving_dot_with_subpixel_accuracy_and_bridges_occlusion():
+    t = np.arange(40) / 30
+    centres = [(20 + 90 * s, 30 + 50 * s**2) for s in t]
+    shown = [c if not 15 <= i < 19 else None for i, c in enumerate(centres)]
+    tr = track_marker(draw_frames(shown, radius=4.5), fps=30)
+    truth = np.array(centres)
+    ok = tr.found
+    assert ok.sum() == 36 and not ok[15:19].any()
+    assert np.abs(tr.raw[ok] - truth[ok]).max() < 0.5
+    # filter predicts through the gap
+    assert np.linalg.norm(tr.filtered[18] - truth[18]) < 3.0
+
+
+def test_gate_ignores_a_static_distractor_once_locked():
+    t = np.arange(30) / 30
+    centres = [(20 + 60 * s, 60.0) for s in t]
+    frames = draw_frames(centres, distractor=(140, 20))
+    # first frame: no distractor, so the track locks onto the moving dot
+    frames[0] = draw_frames(centres[:1])[0]
+    tr = track_marker(frames, fps=30, gate=15)
+    assert np.abs(tr.raw - np.array(centres)).max() < 0.5
+
+
+def test_video_roundtrip(tmp_path):
+    pytest.importorskip("cv2")
+    frames = draw_frames([(30 + 2 * i, 40) for i in range(10)])
+    path = tmp_path / "v.mp4"
+    write_video(frames, path, fps=30)
+    back, fps = read_video(path)
+    assert back.shape == frames.shape and fps == pytest.approx(30)
+    tr = track_marker(back, fps)
+    assert np.abs(tr.raw[:, 0] - (30 + 2 * np.arange(10))).max() < 1.0
