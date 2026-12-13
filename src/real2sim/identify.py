@@ -68,6 +68,19 @@ class Problem:
         return LOSSES[self.loss](pred, self.observed, 1.0 / self.fps)
 
 
+    def residuals(self, u: Sequence[float]) -> np.ndarray:
+        """Residual vector r with r @ r == position loss (NaN observations contribute 0)."""
+        self.n_evals += 1
+        valid = np.all(np.isfinite(self.observed), axis=1)
+        try:
+            pred = self.predict(self.to_params(u))
+        except Exception:
+            pred = np.full_like(self.observed, np.nan)
+        diff = np.where(valid[:, None], pred - np.nan_to_num(self.observed), 0.0)
+        diff = np.where(np.isfinite(diff), diff, 1e3)  # simulator blew up: huge residual
+        return diff.ravel() / np.sqrt(max(1, valid.sum()))
+
+
 @dataclass
 class Identification:
     params: dict[str, float]  # all parameters used for the best rollout
