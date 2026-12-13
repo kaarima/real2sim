@@ -36,6 +36,15 @@ _ASSETS = """
   </asset>
 """.format(marker=MARKER_RGBA)
 
+# Physics-only rollouts skip textures: generating them dominates model compile time.
+_ASSETS_PLAIN = """
+  <asset>
+    <material name="floor" rgba="0.7 0.7 0.7 1"/>
+    <material name="marker" rgba="{marker}"/>
+    <material name="body" rgba="0.25 0.35 0.55 1"/>
+  </asset>
+""".format(marker=MARKER_RGBA)
+
 _VISUAL = """
   <visual>
     <global offwidth="1280" offheight="960"/>
@@ -156,14 +165,17 @@ class Scene:
         # kept almost frictionless and each object carries its own coefficients.
         return "1e-4 1e-6 1e-6"
 
-    def xml(self, params: Mapping[str, float] | None = None, cameras: Iterable[CameraSpec] = ()) -> str:
+    def xml(
+        self, params: Mapping[str, float] | None = None, cameras: Iterable[CameraSpec] = (), visual: bool = True
+    ) -> str:
+        """MJCF for ``params``. ``visual=False`` drops textures/lighting (same physics, faster compile)."""
         p = self.resolve(params)
         cams = "\n    ".join(c.mjcf() for c in cameras)
         return f"""
 <mujoco model="{self.name}">
   <option timestep="{self.timestep:.12g}"/>
-  {_VISUAL}
-  {_ASSETS}
+  {_VISUAL if visual else ""}
+  {_ASSETS if visual else _ASSETS_PLAIN}
   <worldbody>
     <light pos="0.5 -1.0 3" dir="0 0.3 -1" diffuse="0.55 0.55 0.55" castshadow="true"/>
     <geom name="floor" type="plane" size="10 10 0.1" material="floor" friction="{self.floor_friction(p)}"/>
@@ -174,9 +186,11 @@ class Scene:
 </mujoco>
 """
 
-    def build(self, params: Mapping[str, float] | None = None, cameras: Iterable[CameraSpec] = ()):
+    def build(
+        self, params: Mapping[str, float] | None = None, cameras: Iterable[CameraSpec] = (), visual: bool = False
+    ):
         p = self.resolve(params)
-        model = mujoco.MjModel.from_xml_string(self.xml(p, cameras))
+        model = mujoco.MjModel.from_xml_string(self.xml(p, cameras, visual=visual))
         data = mujoco.MjData(model)
         self._init(model, data, p)
         mujoco.mj_forward(model, data)
