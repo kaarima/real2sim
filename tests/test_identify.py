@@ -110,3 +110,17 @@ def test_laplace_flags_unobservable_mass():
     lo, hi = post.interval("mass")
     assert lo < 0.2 and hi > 5  # basically the whole prior range
     assert post.std["friction"] < 0.05
+
+
+def test_curriculum_fits_growing_prefixes_and_counts_all_rollouts():
+    from real2sim.identify import identify_curriculum
+
+    scene = get_scene("pendulum")
+    truth = {"length": 0.5, "damping": 0.08}
+    obs = scene.rollout(truth, duration=2.0, fps=30).pos
+    problem = Problem(scene, obs, free=list(truth), fps=30)
+    res = identify_curriculum(problem, fractions=(0.3, 1.0), max_evals=150, seed=0)
+    evals = [e for e, _ in res.history]
+    assert evals == sorted(evals) and evals[-1] <= res.evals
+    assert res.estimate["length"] == pytest.approx(0.5, rel=0.01)
+    assert res.estimate["damping"] == pytest.approx(0.08, rel=0.05)

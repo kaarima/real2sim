@@ -153,6 +153,51 @@ def identify(
     return best
 
 
+def identify_curriculum(
+    problem: Problem,
+    fractions: Sequence[float] = (0.4, 0.7, 1.0),
+    *,
+    sigma0: float = 0.25,
+    refine_sigma: float = 0.05,
+    max_evals: int = 600,
+    restarts: int = 0,
+    seed: int | None = None,
+) -> Identification:
+    """Fit growing prefixes of the observation, warm-starting each stage.
+
+    Contacts make long-horizon losses rugged: a tiny change in restitution shifts the
+    third bounce by a whole frame, so the loss has many narrow local minima. The first
+    fraction of the motion has a much smoother loss; fitting it first lands CMA-ES in
+    the right basin, and later stages only refine (small ``refine_sigma``).
+    """
+    from dataclasses import replace
+
+    n = len(problem.observed)
+    x0 = None
+    used = 0
+    history: list[tuple[int, float]] = []
+    result: Identification | None = None
+    for stage, frac in enumerate(fractions):
+        m = max(3, int(round(frac * n)))
+        sub = replace(problem, observed=problem.observed[:m])
+        result = identify(
+            sub,
+            x0=x0,
+            sigma0=sigma0 if stage == 0 else refine_sigma,
+            max_evals=max_evals,
+            restarts=restarts if stage == 0 else 0,
+            seed=None if seed is None else seed + stage,
+        )
+        history += [(used + e, f) for e, f in result.history]
+        used += result.evals
+        x0 = result.u
+    if len(result.history) and m != n:  # last fraction < 1: report the loss on everything
+        result.loss = problem(result.u)
+    result.evals = used
+    result.history = history
+    return result
+
+
 def hessian(f, u: np.ndarray, h: float = 1e-2) -> np.ndarray:
     """Central finite-difference Hessian of ``f`` at ``u`` (steps clipped to the unit box)."""
     u = np.asarray(u, float)
