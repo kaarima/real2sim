@@ -1,6 +1,16 @@
-import numpy as np
+import math
 
-from real2sim.scenes import SlidingBlockParams, simulate_sliding_block
+import numpy as np
+import pytest
+
+from real2sim.scenes import (
+    SCENES,
+    BouncingBall,
+    ParamSpec,
+    SlidingBlockParams,
+    get_scene,
+    simulate_sliding_block,
+)
 
 
 def test_block_stops_roughly_where_coulomb_friction_predicts():
@@ -15,3 +25,89 @@ def test_higher_friction_means_shorter_slide():
     _, high = simulate_sliding_block(SlidingBlockParams(friction=0.5))
     assert high[-1, 0] < low[-1, 0]
     assert np.all(np.isfinite(low)) and np.all(np.isfinite(high))
+
+
+@pytest.mark.parametrize("name", sorted(SCENES))
+def test_every_scene_rolls_out_finite_at_requested_fps(name):
+    scene = get_scene(name)
+    traj = scene.rollout(duration=1.0, fps=30)
+    assert traj.pos.shape == (31, 3)
+    assert traj.qpos.shape[0] == 31
+    assert np.all(np.isfinite(traj.pos))
+    assert traj.t[0] == 0.0
+    assert traj.fps == pytest.approx(30.0)
+    assert set(traj.params) == {s.name for s in scene.params}
+
+
+@pytest.mark.parametrize("name", sorted(SCENES))
+def test_defaults_are_inside_bounds(name):
+    for s in get_scene(name).params:
+        assert s.low <= s.default <= s.high, s
+
+
+def test_unknown_parameter_is_rejected():
+    with pytest.raises(KeyError):
+        get_scene("pendulum").rollout({"masss": 1.0})
+
+
+def test_param_spec_unit_mapping_roundtrip():
+    lin = ParamSpec("a", 1.0, -2.0, 4.0)
+    log = ParamSpec("b", 1.0, 0.01, 100.0, log=True)
+    for s, v in [(lin, 3.1), (log, 0.37)]:
+        assert s.from_unit(s.to_unit(v)) == pytest.approx(v)
+    assert log.to_unit(1.0) == pytest.approx(0.5)  # geometric midpoint
+    assert lin.from_unit(2.0) == 4.0  # clipped
+
+
+def _bounce_peaks(z):
+    return [z[i] for i in range(1, len(z) - 1) if z[i] > z[i - 1] and z[i] >= z[i + 1] and z[i] > 1e-3]
+
+
+@pytest.mark.parametrize("e", [0.4, 0.8])
+def test_bounce_height_ratio_matches_restitution(e):
+    ball = BouncingBall()
+    h0 = 0.8
+    traj = ball.rollout(
+        {"restitution": e, "drop_height": h0, "air_drag": 1e-4, "lateral_velocity": 0.0}, duration=1.5, fps=600
+    )
+    peaks = _bounce_peaks(traj.pos[:, 2] - ball.radius)
+    measured = math.sqrt(peaks[0] / (h0 - ball.radius))  # e = sqrt(h1 / h0)
+    assert measured == pytest.approx(e, abs=0.05)
+
+
+def test_rolling_cylinder_rolls_straight_and_resistance_slows_it():
+    scene = get_scene("rolling_cylinder")
+    low = scene.rollout({"rolling_friction": 0.001})
+    high = scene.rollout({"rolling_friction": 0.01})
+    assert np.ptp(low.qpos[:, 1]) < 1e-3  # no sideways drift
+    assert low.qpos[-1, 0] > high.qpos[-1, 0] > 0.1
+
+
+def test_pendulum_period_matches_small_angle_theory():
+    scene = get_scene("pendulum")
+    L = 0.6
+    traj = scene.rollout(
+        {"length": L, "initial_angle": 0.15, "damping": 1e-4, "frictionloss": 1e-5}, duration=4.0, fps=600
+    )
+    theta = traj.qpos[:, 0]
+    crossings = np.where(np.diff(np.sign(theta)) != 0)[0]
+    period = 2 * np.mean(np.diff(traj.t[crossings]))
+    assert period == pytest.approx(2 * math.pi * math.sqrt(L / 9.81), rel=0.02)
+
+
+def test_pendulum_damping_decays_amplitude():
+    scene = get_scene("pendulum")
+    light = scene.rollout({"damping": 1e-3})
+    heavy = scene.rollout({"damping": 0.2})
+    assert np.abs(heavy.qpos[-60:, 0]).max() < np.abs(light.qpos[-60:, 0]).max()
+
+
+def test_arm_follows_command_better_with_higher_gain():
+    scene = get_scene("two_link_arm")
+
+    def tracking_error(kp):
+        traj = scene.rollout({"kp": kp}, duration=2.0)
+        cmd = np.array([scene.command(t) for t in traj.t])
+        return np.sqrt(np.mean((traj.qpos - cmd) ** 2))
+
+    assert tracking_error(80.0) < tracking_error(5.0)
