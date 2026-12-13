@@ -1,0 +1,55 @@
+# Results so far (synthetic data)
+
+All numbers come from scripts in `experiments/` and are reproducible on a laptop CPU.
+
+| report | what it answers |
+|---|---|
+| [identifiability.md](identifiability.md) | from a clean-ish 3D track (2 mm noise), which parameters can be recovered at all? |
+| [optimizers.md](optimizers.md) | CMA-ES vs. finite-difference Levenberg-Marquardt vs. finite-difference Adam at equal rollout budget |
+| [synthetic_e2e.md](synthetic_e2e.md) | full pipeline on rendered videos: render → colour tracking → calibration |
+
+![identifiability](identifiability.png)
+
+## Findings
+
+1. **Kinematics can't weigh things.** In every scene a global mass scale is unobservable:
+   the sliding block and rolling cylinder decelerate independently of mass, the pendulum only
+   sees damping/mass and friction/mass, and for the servo-driven arm scaling *all* masses,
+   joint damping and servo gain by the same factor leaves the motion bit-for-bit identical.
+   The Gauss-Newton Hessian finds these directions automatically (relative eigenvalues of
+   1e-8 to 1e-28 at the truth) and the Laplace posterior falls back to the prior range along
+   them, so the ±2σ intervals still cover the truth. Practical consequence: weigh one object
+   (or measure one gain) and fix it.
+2. **Viscous vs. dry friction** on the pendulum is nearly degenerate over a 4 s swing:
+   both just make the amplitude decay. Longer clips (until the pendulum stops) separate them,
+   because dry friction stops the motion in finite time.
+3. **Contacts make the loss rugged.** A bounce lasts ~7 ms, i.e. a handful of solver steps.
+   At 1/600 s the bounce height depended on where the impact fell between two steps (±10 %
+   restitution ripple), which shows up as hundreds of narrow local minima. Fixes applied:
+   a finer timestep for the ball scene (ripple ±2 %), an exact restitution parameter by
+   inverting the simulated e(ζ) curve of MuJoCo's one-sided contact (a plain spring-damper
+   formula is off by up to 0.1 because the contact can't pull), and a horizon curriculum
+   (fit the first 40 % of the track, then 70 %, then all).
+4. **Gradients are fast but fragile.** With finite differences, Levenberg-Marquardt reaches the
+   noise floor in ~20–30 rollouts on smooth motions (pendulum, sliding block), roughly 10×
+   faster than CMA-ES, but stalls on contact-rich (rolling cylinder, ball) and sloppy
+   (arm) problems. Plain finite-difference Adam is the worst of both worlds. CMA-ES stays the
+   default; LM is a good final polish.
+5. **End-to-end on rendered video** (320×240, 30 fps): the NumPy colour tracker is within
+   0.6 px of the true projection, fits reach 0.1–0.25 px RMSE, and friction, rolling
+   resistance, pendulum length and damping come back within 0.4 %. Restitution comes back
+   within ~3 %: several bounce sequences fit the 30 fps track equally well. The arm (with one
+   mass known) is off by ~5 % along its remaining near-symmetric direction, which the
+   posterior correctly flags as poorly identified.
+6. **A subtle bug worth sharing:** after `mj_step`, MuJoCo's `site_xpos` still describes the
+   state *before* integration. Sampling it as "the position at this frame" puts the tracked
+   point one physics step behind the rendered frame, which showed up as a 2 px,
+   speed-proportional tracker "error". Call `mj_kinematics` (or `mj_forward`) before
+   reading positions.
+
+## Limitations
+
+- The Laplace intervals model random tracking noise only. Systematic errors (marker shading,
+  lens distortion, wrong camera pose) bias the estimate without widening the interval, and on
+  bounces the rugged loss makes the intervals overconfident.
+- The camera is assumed known. Calibration from a checkerboard / known object size is next.

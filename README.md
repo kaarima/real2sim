@@ -5,21 +5,64 @@ film a thing with your phone. the sim pretends it was there.
 you record an object or robot moving, and `real2sim` tweaks a MuJoCo model (mass, friction, damping, bounciness,
 motor gains) until the sim moves like the video. no fancy motion capture lab, just a phone and some patience.
 
+![scenes](docs/media/scenes.gif)
+
+*the five parameterized scenes: sliding block, bouncing ball, rolling cylinder, pendulum, 2-link arm. the red dot is
+what gets tracked.*
+
 ## how
 
-1. **track**: get the motion out of the video (keypoints, object pose)
-2. **simulate**: run the MuJoCo scene with some guessed parameters
-3. **compare**: how far off is the sim from the video
-4. **optimize**: fix the guesses. CMA-ES first (from scratch), then gradients through a differentiable sim
-5. **check**: test on motions it didn't train on, put real and sim side by side
+1. **track**: get the motion out of the video (colour marker + Kalman filter, `real2sim.tracking`)
+2. **simulate**: run the MuJoCo scene with some guessed parameters (`real2sim.scenes`)
+3. **compare**: how far off is the sim from the video (position / velocity / time-shift / DTW losses, `real2sim.losses`)
+4. **optimize**: fix the guesses. CMA-ES written from scratch (`real2sim.cmaes`), plus finite-difference
+   Levenberg-Marquardt and Adam baselines (`real2sim.gradient`)
+5. **check**: how sure are we? Laplace posterior + "sloppiness" analysis that finds parameter combinations a video
+   can't tell apart (`real2sim.identify`)
 
-## status
+## does it work? (synthetic videos so far)
 
-early. very early. see [ROADMAP.md](ROADMAP.md) and [PROGRESS.md](PROGRESS.md).
+render a video with hidden parameters → track the red marker → calibrate. left: the "video" with the track,
+middle: sim with default parameters, right: sim after calibration.
+
+![ball](docs/media/e2e_bouncing_ball.gif)
+![arm](docs/media/e2e_two_link_arm.gif)
+
+- friction, rolling resistance, pendulum length/damping: recovered within 0.1–0.4 % from a 320×240 video
+- restitution: within ~3 % (bounces make the loss bumpy, see below)
+- [synthetic end-to-end table](docs/results/synthetic_e2e.md) · [identifiability report](docs/results/identifiability.md) ·
+  [optimizer comparison](docs/results/optimizers.md) · [what we learned](docs/results/README.md)
+
+things worth knowing before filming anything:
+
+- **a video can't weigh things.** scale every mass, damping and motor gain of the arm by the same factor and the
+  motion is *exactly* the same. the sloppiness analysis finds this automatically. weigh one object and the
+  problem goes away.
+- **bounces are nasty to fit.** a tiny change in bounciness moves the third bounce by a whole frame, so the loss has
+  many narrow valleys. fitting the first bounce first (a horizon curriculum) helps.
+- **gradients are fast but fragile.** Levenberg-Marquardt needs ~10× fewer simulations than CMA-ES on smooth
+  motions and gets stuck on contact-rich or sloppy ones. CMA-ES is the default.
+
+## filming your own
+
+see the [capture guide](docs/capture_guide.md): tripod, red tape, checkerboard, three takes of each motion.
 
 ## install
 
 ```bash
 pip install -e ".[dev]"
-pytest
+MUJOCO_GL=egl pytest      # or MUJOCO_GL=osmesa without a GPU driver
 ```
+
+reproduce the results:
+
+```bash
+MUJOCO_GL=egl python experiments/render_scenes.py
+MUJOCO_GL=egl python experiments/synthetic_e2e.py
+python experiments/identifiability.py
+python experiments/optimizer_comparison.py
+```
+
+## status
+
+synthetic pipeline done, real videos next. see [ROADMAP.md](ROADMAP.md) and [PROGRESS.md](PROGRESS.md).
