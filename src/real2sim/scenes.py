@@ -30,7 +30,7 @@ _ASSETS = """
              width="512" height="512"/>
     <texture name="sky" type="skybox" builtin="gradient" rgb1="0.80 0.86 0.92" rgb2="0.45 0.55 0.68"
              width="256" height="256"/>
-    <material name="floor" texture="grid" texrepeat="10 10" reflectance="0.05"/>
+    <material name="floor" texture="grid" texrepeat="10 10" reflectance="0"/>
     <material name="marker" rgba="{marker}"/>
     <material name="body" rgba="0.25 0.35 0.55 1"/>
   </asset>
@@ -362,7 +362,7 @@ class RollingCylinder(Scene):
         ParamSpec("rolling_friction", 0.002, 1e-4, 0.02, log=True, unit="m"),
         ParamSpec("initial_velocity", 1.0, 0.3, 2.0, unit="m/s"),
     )
-    default_camera = CameraSpec(pos=(0.55, -1.3, 0.35), lookat=(0.55, 0.0, 0.05))
+    default_camera = CameraSpec(pos=(0.8, -1.9, 0.45), lookat=(0.8, 0.0, 0.05))
 
     def _body(self, p):
         r = self.radius
