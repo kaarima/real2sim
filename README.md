@@ -1,20 +1,24 @@
 # real2sim
 
-Calibrate a physics simulator from an ordinary video.
+film a thing with your phone. the sim pretends it was there.
 
-Record an object or robot moving with a phone, and `real2sim` tunes a MuJoCo model (mass, friction, damping, restitution, actuator gains) until the simulated motion matches the video. The goal is to shrink the sim-to-real gap automatically, without lab-grade motion capture.
+you record an object or robot moving, and `real2sim` tweaks a MuJoCo model (mass, friction, damping, bounciness,
+motor gains) until the sim moves like the video. no fancy motion capture lab, just a phone and some patience.
 
-## Pipeline
-1. **Track** – extract 2D/3D trajectories (keypoints, object pose) from the video
-2. **Simulate** – roll out a parameterized MuJoCo scene
-3. **Compare** – trajectory / image-space loss between video and simulation
-4. **Optimize** – gradient-free (CMA-ES, written from scratch), then gradient-based via differentiable simulation
-5. **Validate** – held-out motions, side-by-side real vs. sim renders
+## how
 
-## Status
-Early development. See [ROADMAP.md](ROADMAP.md) and [PROGRESS.md](PROGRESS.md).
+1. **track**: get the motion out of the video (keypoints, object pose)
+2. **simulate**: run the MuJoCo scene with some guessed parameters
+3. **compare**: how far off is the sim from the video
+4. **optimize**: fix the guesses. CMA-ES first (from scratch), then gradients through a differentiable sim
+5. **check**: test on motions it didn't train on, put real and sim side by side
 
-## Install (dev)
+## status
+
+early. very early. see [ROADMAP.md](ROADMAP.md) and [PROGRESS.md](PROGRESS.md).
+
+## install
+
 ```bash
 pip install -e ".[dev]"
 pytest
