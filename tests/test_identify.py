@@ -1,0 +1,76 @@
+import numpy as np
+import pytest
+
+from real2sim.identify import Problem, hessian, identify, jacobian, sloppiness
+from real2sim.render import project
+from real2sim.scenes import get_scene
+
+
+def test_recovers_friction_and_launch_speed_of_sliding_block():
+    scene = get_scene("sliding_block")
+    truth = {"friction": 0.45, "initial_velocity": 2.6}
+    obs = scene.rollout(truth, duration=1.0, fps=30).pos
+    problem = Problem(scene, obs, free=["friction", "initial_velocity"], fps=30)
+    res = identify(problem, seed=0, max_evals=400, target_loss=1e-9)
+    assert res.estimate["friction"] == pytest.approx(0.45, rel=0.02)
+    assert res.estimate["initial_velocity"] == pytest.approx(2.6, rel=0.02)
+    assert res.history[-1][1] == pytest.approx(res.loss)
+
+
+def test_recovers_from_pixel_tracks_through_the_camera():
+    scene = get_scene("sliding_block")
+    cam = scene.default_camera
+    truth = {"friction": 0.25, "initial_velocity": 1.8}
+    pix = project(cam, scene.rollout(truth, duration=1.0, fps=30).pos, 640, 480)
+    problem = Problem(scene, pix, free=["friction", "initial_velocity"], fps=30, camera=cam)
+    res = identify(problem, seed=1, max_evals=400, target_loss=1e-4)  # pixels^2
+    assert res.estimate["friction"] == pytest.approx(0.25, rel=0.03)
+
+
+def test_pixel_observations_require_a_camera():
+    with pytest.raises(ValueError):
+        Problem(get_scene("sliding_block"), np.zeros((10, 2)), free=["friction"])
+
+
+def test_unit_space_roundtrip_and_fixed_parameters_are_kept():
+    scene = get_scene("pendulum")
+    problem = Problem(scene, np.zeros((11, 3)), free=["damping", "length"], fixed={"mass": 2.0})
+    p = problem.to_params([0.3, 0.7])
+    assert p["mass"] == 2.0
+    assert problem.to_unit(p) == pytest.approx([0.3, 0.7])
+
+
+def test_restarts_never_make_the_result_worse():
+    scene = get_scene("sliding_block")
+    obs = scene.rollout({"friction": 0.6}, duration=0.8, fps=30).pos
+    problem = Problem(scene, obs, free=["friction"], fps=30)
+    one = identify(problem, seed=3, max_evals=60)
+    more = identify(problem, seed=3, max_evals=60, restarts=2)
+    assert more.loss <= one.loss
+    assert more.evals > one.evals
+
+
+def test_hessian_of_quadratic():
+    A = np.array([[2.0, 0.5], [0.5, 1.0]])
+    H = hessian(lambda u: float(u @ A @ u), np.array([0.4, 0.6]))
+    assert H == pytest.approx(2 * A, rel=1e-6)
+
+
+def test_sloppiness_finds_the_mass_scale_symmetry_of_the_arm():
+    """Scaling masses, damping and servo gain together leaves the motion unchanged."""
+    scene = get_scene("two_link_arm")
+    truth = {"mass1": 0.8, "mass2": 0.4, "damping": 0.1, "kp": 20.0}
+    problem = Problem(scene, scene.rollout(truth, duration=1.5).pos, free=list(truth))
+    sl = sloppiness(problem, problem.to_unit(truth))
+    assert sl.relative()[0] < 1e-6
+    assert sl.natural_direction(0) == pytest.approx(np.ones(4), abs=1e-3)
+    assert "log kp" in sl.describe(0)
+
+
+def test_sliding_block_mass_is_unobservable():
+    scene = get_scene("sliding_block")
+    truth = {"mass": 1.0, "friction": 0.3, "initial_velocity": 2.0}
+    problem = Problem(scene, scene.rollout(truth, duration=1.0).pos, free=list(truth))
+    J = jacobian(problem, problem.to_unit(truth))
+    assert np.abs(J[:, 0]).max() < 1e-6 * np.abs(J).max()
+    assert sloppiness(problem, problem.to_unit(truth)).describe(0) == "+1.00 log mass"
