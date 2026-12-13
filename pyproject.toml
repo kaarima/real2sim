@@ -9,10 +9,12 @@ description = "Calibrate a physics simulator from an ordinary video."
 readme = "README.md"
 requires-python = ">=3.10"
 authors = [{ name = "Karima Boussetta" }]
-dependencies = ["mujoco>=3.0", "numpy"]
+dependencies = ["mujoco>=3.0", "numpy", "pillow"]
 
 [project.optional-dependencies]
-dev = ["pytest"]
+video = ["opencv-python-headless"]
+plots = ["matplotlib"]
+dev = ["pytest", "opencv-python-headless", "matplotlib"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
