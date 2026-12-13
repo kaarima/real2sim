@@ -61,7 +61,7 @@ def test_sloppiness_finds_the_mass_scale_symmetry_of_the_arm():
     scene = get_scene("two_link_arm")
     truth = {"mass1": 0.8, "mass2": 0.4, "damping": 0.1, "kp": 20.0}
     problem = Problem(scene, scene.rollout(truth, duration=1.5).pos, free=list(truth))
-    sl = sloppiness(problem, problem.to_unit(truth))
+    sl = sloppiness(problem, problem.to_unit(truth), h=1e-3)  # smooth scene: small step is fine
     assert sl.relative()[0] < 1e-6
     assert sl.natural_direction(0) == pytest.approx(np.ones(4), abs=1e-3)
     assert "log kp" in sl.describe(0)
@@ -74,3 +74,39 @@ def test_sliding_block_mass_is_unobservable():
     J = jacobian(problem, problem.to_unit(truth))
     assert np.abs(J[:, 0]).max() < 1e-6 * np.abs(J).max()
     assert sloppiness(problem, problem.to_unit(truth)).describe(0) == "+1.00 log mass"
+
+
+def test_laplace_intervals_cover_the_truth_under_tracking_noise():
+    from real2sim.identify import laplace
+
+    scene = get_scene("sliding_block")
+    truth = {"friction": 0.35, "initial_velocity": 2.2}
+    clean = scene.rollout(truth, duration=1.0, fps=30).pos
+    hits, rel_widths = 0, []
+    trials = 10
+    for seed in range(trials):
+        obs = clean + np.random.default_rng(seed).normal(0, 0.004, clean.shape)
+        problem = Problem(scene, obs, free=list(truth), fps=30)
+        res = identify(problem, seed=seed, max_evals=300)
+        post = laplace(problem, res.u)
+        lo, hi = post.interval("friction", k=2.0)
+        hits += lo <= truth["friction"] <= hi
+        rel_widths.append((hi - lo) / truth["friction"])
+        assert post.noise_std == pytest.approx(0.004, rel=0.3)
+    assert hits >= 8  # ~95 % nominal coverage
+    assert 0.001 < np.median(rel_widths) < 0.2  # informative but not absurdly tight
+
+
+def test_laplace_flags_unobservable_mass():
+    from real2sim.identify import laplace
+
+    scene = get_scene("sliding_block")
+    truth = {"mass": 1.0, "friction": 0.3, "initial_velocity": 2.0}
+    obs = scene.rollout(truth, duration=1.0, fps=30).pos
+    obs = obs + np.random.default_rng(0).normal(0, 0.002, obs.shape)
+    problem = Problem(scene, obs, free=list(truth), fps=30)
+    post = laplace(problem, problem.to_unit(truth))
+    assert post.unidentified == ["mass"]
+    lo, hi = post.interval("mass")
+    assert lo < 0.2 and hi > 5  # basically the whole prior range
+    assert post.std["friction"] < 0.05

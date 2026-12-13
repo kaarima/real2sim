@@ -209,8 +209,13 @@ class Sloppiness:
         return ", ".join(terms)
 
 
-def jacobian(problem: Problem, u: Sequence[float], h: float = 1e-3) -> np.ndarray:
-    """Central-difference Jacobian of the flattened prediction w.r.t. unit-space parameters."""
+def jacobian(problem: Problem, u: Sequence[float], h: float = 1e-2) -> np.ndarray:
+    """Central-difference Jacobian of the flattened prediction w.r.t. unit-space parameters.
+
+    The step is deliberately not tiny: contact solvers make rollouts slightly rough at
+    very small scales (stick/slip switching, discrete impact times), and steps around
+    1e-2 of the parameter range measure the smooth trend that matters for fitting.
+    """
     u = np.clip(np.asarray(u, float), h, 1 - h)
     cols = []
     for i in range(len(u)):
@@ -222,7 +227,7 @@ def jacobian(problem: Problem, u: Sequence[float], h: float = 1e-3) -> np.ndarra
     return np.stack(cols, axis=1)
 
 
-def sloppiness(problem: Problem, u: Sequence[float], h: float = 1e-3) -> Sloppiness:
+def sloppiness(problem: Problem, u: Sequence[float], h: float = 1e-2) -> Sloppiness:
     """Eigen-analysis of the Gauss-Newton Hessian 2 J^T J / N at ``u``.
 
     Uses the Jacobian of the predicted trajectory rather than second differences of
@@ -234,3 +239,81 @@ def sloppiness(problem: Problem, u: Sequence[float], h: float = 1e-3) -> Sloppin
     H = 2.0 * J.T @ J / n_frames
     w, V = np.linalg.eigh(H)
     return Sloppiness(eigenvalues=w, eigenvectors=V, specs=list(problem.specs))
+
+
+@dataclass
+class Posterior:
+    """Gaussian (Laplace) approximation of the parameter posterior around an estimate.
+
+    Coordinates are "natural": log(x) for log-scaled parameters, x otherwise, so a log
+    parameter's interval is multiplicative: x * exp(+-std).
+    """
+
+    mean: dict[str, float]  # estimate in physical units
+    cov: np.ndarray  # covariance in natural coordinates
+    noise_std: float  # per-coordinate observation noise used
+    specs: list
+    unidentified: list[str]  # parameters dominated by (near-)null directions
+
+    @property
+    def std(self) -> dict[str, float]:
+        return {s.name: float(np.sqrt(self.cov[i, i])) for i, s in enumerate(self.specs)}
+
+    def interval(self, name: str, k: float = 2.0) -> tuple[float, float]:
+        """Approximate central interval of +-k standard deviations, in physical units."""
+        i = [s.name for s in self.specs].index(name)
+        s, x, sd = self.specs[i], self.mean[name], float(np.sqrt(self.cov[i, i]))
+        if s.log:
+            return x * float(np.exp(-k * sd)), x * float(np.exp(k * sd))
+        return x - k * sd, x + k * sd
+
+    def correlation(self) -> np.ndarray:
+        d = np.sqrt(np.clip(np.diag(self.cov), 1e-300, None))
+        return self.cov / np.outer(d, d)
+
+
+def laplace(
+    problem: Problem,
+    u: Sequence[float],
+    noise_std: float | None = None,
+    h: float = 1e-2,
+    rcond: float = 1e-6,
+) -> Posterior:
+    """Laplace approximation for a least-squares fit: cov = sigma^2 (J^T J)^-1.
+
+    ``J`` is the Jacobian of the predicted trajectory w.r.t. natural coordinates and
+    sigma the per-coordinate observation noise (estimated from the residuals when not
+    given). Directions with eigenvalues below ``rcond * max`` are treated as not
+    identified: they are reported in ``unidentified`` and given the prior width
+    (the full parameter range) instead of an infinite variance.
+    """
+    u = np.clip(np.asarray(u, float), h, 1 - h)
+    specs = list(problem.specs)
+    # d(natural)/d(u) is a constant per parameter for both linear and log scalings
+    scale = np.array([np.log(s.high / s.low) if s.log else (s.high - s.low) for s in specs])
+    J = jacobian(problem, u, h) / scale  # d pred / d natural
+    pred = problem.predict(problem.to_params(u))
+    resid = (pred - problem.observed).ravel()
+    resid = resid[np.isfinite(resid)]
+    if noise_std is None:
+        dof = max(1, resid.size - len(specs))
+        noise_std = float(np.sqrt(resid @ resid / dof))
+    w, V = np.linalg.eigh(J.T @ J)
+    keep = w > rcond * w.max()
+    inv_w = np.where(keep, 1.0 / np.where(keep, w, 1.0), 0.0)
+    cov = noise_std**2 * (V * inv_w) @ V.T
+    # null directions: fall back to a flat prior over the parameter range
+    prior_var = (scale / 2) ** 2  # ~ +-1 std covers the range
+    unidentified = []
+    for k in np.where(~keep)[0]:
+        v = V[:, k]
+        cov += np.outer(v, v) * float(v**2 @ prior_var)
+        unidentified += [specs[i].name for i in np.where(np.abs(v) > 0.3)[0]]
+    params = problem.to_params(u)
+    return Posterior(
+        mean={s.name: params[s.name] for s in specs},
+        cov=cov,
+        noise_std=noise_std,
+        specs=specs,
+        unidentified=sorted(set(unidentified)),
+    )
