@@ -164,3 +164,75 @@ def test_calibrate_from_video(tmp_path):
     cam = calib.calibrate_from_video(tmp_path / "calib.mp4", PATTERN, SQUARE, step=1)
     assert len(cam.view_rms) >= 5
     assert cam.K[:2, :2] == pytest.approx(K_TRUE[:2, :2], rel=0.02)
+
+
+def _rolled_camera(spec, roll_deg):
+    """World-from-camera rotation (OpenCV axes) of ``spec`` rolled about its optical axis."""
+    a = np.radians(roll_deg)
+    Rz = np.array([[np.cos(a), -np.sin(a), 0], [np.sin(a), np.cos(a), 0], [0, 0, 1.0]])
+    return spec.rotation() @ calib._CV_TO_MJ @ Rz
+
+
+def _video_pixels(R_wc, pos, K, dist, X):
+    """Where a real camera (pose, K, distortion) sees world points, tracker convention."""
+    return calib.project_points(X, R_wc.T, -R_wc.T @ np.asarray(pos), K, dist) + 0.5
+
+
+def test_scene_view_maps_a_rolled_distorted_camera_onto_the_ideal_one():
+    from real2sim.render import project
+    from real2sim.scenes import get_scene
+
+    spec = get_scene("bouncing_ball").default_camera
+    R_wc = _rolled_camera(spec, 4.0)
+    real = calib.CameraCalibration(K=K_TRUE, dist=DIST_TRUE, image_size=SIZE)
+    view = calib._scene_view(real, R_wc, spec.pos, 1.0, "cam")
+    assert view.roll == pytest.approx(4.0)
+    assert view.camera.fovy == pytest.approx(real.fovy)
+    X = np.array(spec.lookat) + np.random.default_rng(8).uniform(-0.3, 0.3, size=(50, 3))
+    video = _video_pixels(R_wc, spec.pos, K_TRUE, DIST_TRUE, X)
+    sim = view.to_sim_pixels(video)
+    assert sim == pytest.approx(project(view.camera, X, *SIZE), abs=1e-6)
+    assert view.to_video_pixels(sim) == pytest.approx(video, abs=1e-6)
+    assert np.isnan(view.to_sim_pixels(np.array([np.nan, np.nan]))).all()
+
+
+def test_view_from_a_rendered_upright_board():
+    pytest.importorskip("cv2")
+    from real2sim.render import project
+    from real2sim.scenes import get_scene
+
+    spec = get_scene("bouncing_ball").default_camera  # 1.7 m from the plane of motion
+    R_wc, pos = _rolled_camera(spec, -3.0), np.asarray(spec.pos)
+    real = calib.CameraCalibration(K=K_TRUE, dist=DIST_TRUE, image_size=SIZE)
+    pattern, square = (9, 6), 0.04
+    R_wb, p_wb = calib.upright_board(top_left=(0.12, 0.62))
+    R_board, t_board = R_wc.T @ R_wb, R_wc.T @ (p_wb - pos)
+    img = calib.render_checkerboard(real, R_board, t_board, pattern, square)
+    corners = calib.detect_corners(img, pattern)
+    R, t, rms = real.board_pose(calib.board_points(pattern, square), corners)
+    assert rms < 0.2
+    view = calib.view_from_board(real, R, t, (R_wb, p_wb))
+    assert np.asarray(view.camera.pos) == pytest.approx(pos, abs=0.01)  # within 1 cm at 1.7 m
+    ball = np.array([[0.3, 0.0, 0.8], [0.45, 0.0, 0.1], [0.1, 0.0, 0.4]])
+    sim = view.to_sim_pixels(_video_pixels(R_wc, pos, K_TRUE, DIST_TRUE, ball))
+    assert sim == pytest.approx(project(view.camera, ball, *SIZE), abs=0.3)
+
+
+def test_view_from_ruler_on_a_fronto_parallel_rolled_camera():
+    from real2sim.render import project
+    from real2sim.scenes import CameraSpec
+
+    spec = CameraSpec(pos=(0.4, -1.2, 0.5), lookat=(0.4, 0.0, 0.5), fovy=50.0)
+    R_wc = _rolled_camera(spec, 2.5)
+    real = calib.CameraCalibration(
+        K=np.array([[515.0, 0, 319.5], [0, 515.0, 239.5], [0, 0, 1.0]]), dist=np.zeros(4), image_size=SIZE
+    )
+    real.K[0, 0] = real.K[1, 1] = 0.5 * 480 / np.tan(np.radians(25.0))
+    a, b = np.array([0.1, 0.0, 0.2]), np.array([0.6, 0.0, 0.25])
+    pa, pb = _video_pixels(R_wc, spec.pos, real.K, real.dist, np.stack([a, b]))
+    view = calib.view_from_ruler(pa, pb, a[[0, 2]], b[[0, 2]], SIZE, fovy=50.0)
+    assert np.asarray(view.camera.pos) == pytest.approx(spec.pos, abs=1e-9)
+    assert view.roll == pytest.approx(2.5)
+    X = np.array([[0.3, 0.0, 0.9], [0.7, 0.0, 0.1]])
+    sim = view.to_sim_pixels(_video_pixels(R_wc, spec.pos, real.K, real.dist, X))
+    assert sim == pytest.approx(project(view.camera, X, *SIZE), abs=1e-6)

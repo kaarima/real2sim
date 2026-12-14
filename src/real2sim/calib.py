@@ -29,6 +29,9 @@ from pathlib import Path
 
 import numpy as np
 
+from .render import intrinsics as render_intrinsics
+from .scenes import CameraSpec
+
 
 # -- rotations ----------------------------------------------------------------------
 
@@ -535,3 +538,128 @@ def calibrate_from_video(
     if bad.any() and (~bad).sum() >= 3:
         cam = calibrate(X, [v for v, b in zip(views, bad) if not b], size)
     return cam
+
+
+# -- from the real camera to the simulator's camera -----------------------------------
+
+_CV_TO_MJ = np.diag([1.0, -1.0, -1.0])  # OpenCV camera axes -> MuJoCo camera axes
+
+
+@dataclass
+class SceneView:
+    """Where the real camera sits in the scene's world frame, and how its pixels map
+    into the ideal camera (:class:`CameraSpec`) that the simulator renders and projects.
+
+    ``CameraSpec`` is a distortion-free pinhole with a centred principal point and no
+    roll. A phone camera has all three. Because the camera centre is the same, the
+    mapping between the two images is exact: undistort, turn the ray into the ideal
+    camera's frame (a pure rotation about the optical axis) and project again.
+
+    Pixel coordinates here follow the tracker and ``render.project``: pixel centres at
+    integer + 0.5. Calibration pixels (OpenCV) have centres at integers.
+    """
+
+    camera: CameraSpec
+    calib: CameraCalibration
+    R_wc: np.ndarray  # world-from-camera rotation, OpenCV camera axes
+
+    @property
+    def image_size(self) -> tuple[int, int]:
+        return tuple(self.calib.image_size)
+
+    @property
+    def roll(self) -> float:
+        """Camera roll about the optical axis (degrees) that the mapping removes;
+        positive when the phone is turned clockwise, seen from behind it."""
+        R_rel = (self.camera.rotation() @ _CV_TO_MJ).T @ self.R_wc
+        return float(np.degrees(np.arctan2(R_rel[1, 0], R_rel[0, 0])))
+
+    def to_sim_pixels(self, pixels) -> np.ndarray:
+        """Pixels of the real video (..., 2) -> pixels of ``camera``. NaNs pass through."""
+        p = np.asarray(pixels, float)
+        xy = self.calib.normalised(p - 0.5)
+        d_cv = np.concatenate([xy, np.ones(xy.shape[:-1] + (1,))], axis=-1)
+        d = d_cv @ (self.camera.rotation().T @ self.R_wc).T  # in MuJoCo camera axes
+        w, h = self.image_size
+        K = render_intrinsics(self.camera, w, h)
+        depth = -d[..., 2]
+        return np.stack([K[0, 2] + K[0, 0] * d[..., 0] / depth, K[1, 2] - K[1, 1] * d[..., 1] / depth], axis=-1)
+
+    def to_video_pixels(self, pixels) -> np.ndarray:
+        """Inverse of :meth:`to_sim_pixels` (e.g. to draw a simulated track on the video)."""
+        p = np.asarray(pixels, float)
+        w, h = self.image_size
+        K = render_intrinsics(self.camera, w, h)
+        a = (p[..., 0] - K[0, 2]) / K[0, 0]
+        b = -(p[..., 1] - K[1, 2]) / K[1, 1]
+        d_mj = np.stack([a, b, -np.ones_like(a)], axis=-1)
+        d_cv = d_mj @ (self.R_wc.T @ self.camera.rotation()).T
+        xy = distort(d_cv[..., :2] / d_cv[..., 2:], self.calib.dist)
+        Kc = self.calib.K
+        u = Kc[0, 0] * xy[..., 0] + Kc[0, 1] * xy[..., 1] + Kc[0, 2]
+        v = Kc[1, 1] * xy[..., 1] + Kc[1, 2]
+        return np.stack([u, v], axis=-1) + 0.5
+
+
+def _scene_view(calib: CameraCalibration, R_wc: np.ndarray, pos, look_distance: float, name: str) -> SceneView:
+    pos = np.asarray(pos, float)
+    w, h = calib.image_size
+    fovy = float(np.degrees(2 * np.arctan(0.5 * h / calib.K[1, 1])))
+    lookat = pos + look_distance * R_wc[:, 2]
+    spec = CameraSpec(name=name, pos=tuple(map(float, pos)), lookat=tuple(map(float, lookat)), fovy=fovy)
+    return SceneView(camera=spec, calib=calib, R_wc=np.asarray(R_wc, float))
+
+
+def upright_board(top_left, plane_y: float = 0.0) -> tuple[np.ndarray, np.ndarray]:
+    """Board-to-world transform (R_wb, p_wb) for a board standing upright in the
+    scene's plane of motion (y = ``plane_y``), seen from the -y side.
+
+    ``top_left`` = (x, z) of the first inner corner (the top-left one in the image), in
+    metres in the scene's world frame. Board x runs along world +x, board y down (-z).
+    """
+    x, z = top_left
+    R_wb = np.array([[1.0, 0, 0], [0, 0, 1.0], [0, -1.0, 0]])  # columns: board x, y, z in world
+    return R_wb, np.array([x, plane_y, z], float)
+
+
+def view_from_board(
+    calib: CameraCalibration, R_board, t_board, board_to_world: tuple[np.ndarray, np.ndarray], name: str = "cam"
+) -> SceneView:
+    """Scene view from the pose (R, t) of a board whose place in the world is known."""
+    R_wb, p_wb = (np.asarray(a, float) for a in board_to_world)
+    R_board, t_board = np.asarray(R_board, float), np.asarray(t_board, float)
+    R_wc = R_wb @ R_board.T
+    pos = p_wb - R_wc @ t_board
+    return _scene_view(calib, R_wc, pos, float(np.linalg.norm(t_board)), name)
+
+
+def view_from_ruler(
+    p_a, p_b, a_world, b_world, image_size, fovy: float, plane_y: float = 0.0, name: str = "cam"
+) -> SceneView:
+    """Scene view without a checkerboard, from two marks of known position in the plane
+    of motion (e.g. the ends of a ruler) and the phone's vertical field of view.
+
+    Assumes the phone looks straight at the plane (no tilt) and an ideal lens; roll is
+    allowed. The two marks fix scale (hence distance), roll and position: in-plane
+    coordinates (x, -z) written as complex numbers map to pixels by z_img = m z + c.
+    """
+    w, h = image_size
+    f = 0.5 * h / np.tan(np.radians(fovy) / 2)
+    pa, pb = complex(*p_a), complex(*p_b)
+    A, B = complex(a_world[0], -a_world[1]), complex(b_world[0], -b_world[1])
+    if A == B or pa == pb:
+        raise ValueError("the two marks must be distinct")
+    m = (pb - pa) / (B - A)
+    c = pa - m * A
+    distance = f / abs(m)
+    centre = (complex(w / 2, h / 2) - c) / m  # plane point seen at the image centre
+    ex, ey = 1 / m, 1j / m  # image x and y directions, in plane coordinates
+    x_axis = np.array([ex.real, 0.0, -ex.imag]) / abs(ex)
+    y_axis = np.array([ey.real, 0.0, -ey.imag]) / abs(ey)
+    R_wc = np.c_[x_axis, y_axis, np.cross(x_axis, y_axis)]
+    if R_wc[1, 2] < 0:
+        raise ValueError("marks appear mirrored: check that a_world/b_world match p_a/p_b")
+    K = np.array([[f, 0, w / 2 - 0.5], [0, f, h / 2 - 0.5], [0, 0, 1.0]])
+    ideal = CameraCalibration(K=K, dist=np.zeros(4), image_size=(int(w), int(h)))
+    pos = np.array([centre.real, plane_y - distance, -centre.imag])
+    return _scene_view(ideal, R_wc, pos, distance, name)
