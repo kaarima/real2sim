@@ -32,6 +32,17 @@ def position_loss(sim, obs) -> float:
     return float(d2.mean()) if d2.size else float("inf")
 
 
+def trajectory_error(real, sim) -> float:
+    """Root-mean-square distance between a real (tracked) and a simulated trajectory.
+
+    Same units as the inputs (metres for world positions, pixels for image tracks), so
+    it reads directly as "the sim is off by this much on average". Frames are matched
+    by index over the shorter of the two; frames where the real track is missing (NaN)
+    are skipped. Returns inf if no frame can be compared.
+    """
+    return float(np.sqrt(position_loss(sim, real)))
+
+
 def finite_difference(x, dt: float) -> np.ndarray:
     """Central differences (one-sided at the ends); same length as ``x``."""
     return np.gradient(_as2d(x), dt, axis=0)

@@ -89,3 +89,21 @@ def test_registered_losses_are_zero_on_identical_and_positive_otherwise(name):
     a = np.column_stack([t, t**2])
     assert LOSSES[name](a, a, 0.02) == pytest.approx(0.0, abs=1e-12)
     assert LOSSES[name](a, a + [0.1, 0.0], 0.02) > 0 or name == "velocity"
+
+
+def test_trajectory_error_is_rms_distance_in_input_units():
+    from real2sim.losses import trajectory_error
+
+    real = np.zeros((4, 2))
+    sim = np.array([[3.0, 4.0], [0.0, 0.0], [3.0, 4.0], [0.0, 0.0]])  # 5 px off on half the frames
+    assert trajectory_error(real, sim) == pytest.approx(np.sqrt(12.5))
+    assert trajectory_error(real, real) == 0.0
+
+
+def test_trajectory_error_skips_lost_frames_and_uses_common_length():
+    from real2sim.losses import trajectory_error
+
+    real = np.array([[0.0, 0.0, 0.0], [np.nan, np.nan, np.nan], [1.0, 0.0, 0.0]])
+    sim = np.array([[0.0, 0.0, 0.1], [9.0, 9.0, 9.0], [1.0, 0.0, 0.1], [5.0, 5.0, 5.0]])
+    assert trajectory_error(real, sim) == pytest.approx(0.1)
+    assert trajectory_error(np.full((3, 2), np.nan), np.zeros((3, 2))) == float("inf")
