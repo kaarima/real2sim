@@ -68,3 +68,68 @@ def test_closed_form_rejects_parallel_views():
     Hs = [calib.homography(X[:, :2], project_pinhole(K_TRUE, R, np.array([dx, 0, 0.5]), X)) for dx in (-0.02, 0, 0.02)]
     with pytest.raises(ValueError):
         calib.intrinsics_from_homographies(Hs, image_size=SIZE)
+
+
+DIST_TRUE = np.array([0.12, -0.25, 0.001, -0.0008])
+
+
+def synthetic_views(n=12, noise=0.0, seed=0):
+    X = calib.board_points(PATTERN, SQUARE)
+    rng = np.random.default_rng(seed + 100)
+    views = []
+    for R, t in random_poses(n, seed):
+        p = calib.project_points(X, R, t, K_TRUE, DIST_TRUE)
+        views.append(p + noise * rng.normal(size=p.shape))
+    return X, views
+
+
+def test_undistort_inverts_distort():
+    xy = np.random.default_rng(3).uniform(-0.45, 0.45, size=(200, 2))
+    assert calib.undistort(calib.distort(xy, DIST_TRUE), DIST_TRUE) == pytest.approx(xy, abs=1e-10)
+
+
+def test_calibrate_recovers_camera_from_noiseless_views():
+    X, views = synthetic_views()
+    cam = calib.calibrate(X, views, SIZE)
+    assert cam.rms < 1e-4
+    assert cam.K == pytest.approx(K_TRUE, rel=1e-5)
+    assert cam.dist == pytest.approx(DIST_TRUE, abs=1e-5)
+
+
+def test_calibrate_with_noise_is_within_its_own_error_bars():
+    X, views = synthetic_views(n=15, noise=0.2, seed=4)
+    cam = calib.calibrate(X, views, SIZE)
+    assert cam.rms == pytest.approx(0.2 * np.sqrt(2), rel=0.1)  # per-axis noise -> point distance
+    truth = dict(zip(calib.INTRINSIC_NAMES, [820, 815, 331, 236, *DIST_TRUE]))
+    for name, value in zip(calib.INTRINSIC_NAMES, [cam.K[0, 0], cam.K[1, 1], cam.K[0, 2], cam.K[1, 2], *cam.dist]):
+        assert abs(value - truth[name]) < 4 * cam.std[name], name
+
+
+def test_matches_opencv_calibrate_camera():
+    cv2 = pytest.importorskip("cv2")
+    X, views = synthetic_views(n=10, noise=0.3, seed=5)
+    cam = calib.calibrate(X, views, SIZE)
+    rms, K_cv, d_cv, _, _ = cv2.calibrateCamera(
+        [X.astype(np.float32)] * len(views),
+        [v.astype(np.float32).reshape(-1, 1, 2) for v in views],
+        SIZE,
+        None,
+        None,
+        flags=cv2.CALIB_FIX_K3,
+    )
+    assert cam.rms == pytest.approx(rms, rel=1e-3)
+    assert cam.K == pytest.approx(K_cv, rel=1e-4, abs=1e-3)
+    assert cam.dist == pytest.approx(d_cv.ravel()[:4], abs=1e-4)
+
+
+def test_board_pose_with_known_intrinsics_and_save_load(tmp_path):
+    X, views = synthetic_views(n=4)
+    cam = calib.CameraCalibration(K=K_TRUE, dist=DIST_TRUE, image_size=SIZE)
+    R_true, t_true = random_poses(4)[2]
+    R, t, rms = cam.board_pose(X, views[2])
+    assert rms < 1e-6
+    assert R == pytest.approx(R_true, abs=1e-8) and t == pytest.approx(t_true, abs=1e-8)
+    cam.save(tmp_path / "camera.json")
+    again = calib.CameraCalibration.load(tmp_path / "camera.json")
+    assert again.K == pytest.approx(cam.K) and again.dist == pytest.approx(cam.dist)
+    assert again.fovy == pytest.approx(np.degrees(2 * np.arctan(240 / 815)))

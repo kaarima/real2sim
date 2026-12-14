@@ -23,6 +23,10 @@ Steps of :func:`calibrate`:
 
 from __future__ import annotations
 
+import json
+from dataclasses import dataclass, field
+from pathlib import Path
+
 import numpy as np
 
 
@@ -182,3 +186,231 @@ def board_points(pattern: tuple[int, int], square: float) -> np.ndarray:
     cols, rows = pattern
     xs, ys = np.meshgrid(np.arange(cols), np.arange(rows))
     return np.c_[xs.ravel() * square, ys.ravel() * square, np.zeros(cols * rows)]
+
+
+# -- lens distortion ------------------------------------------------------------------
+
+
+def distort(xy, dist) -> np.ndarray:
+    """Apply (k1, k2, p1, p2) distortion to normalised coordinates (..., 2)."""
+    xy = np.asarray(xy, float)
+    k1, k2, p1, p2 = dist
+    x, y = xy[..., 0], xy[..., 1]
+    r2 = x * x + y * y
+    radial = 1 + k1 * r2 + k2 * r2 * r2
+    xd = x * radial + 2 * p1 * x * y + p2 * (r2 + 2 * x * x)
+    yd = y * radial + p1 * (r2 + 2 * y * y) + 2 * p2 * x * y
+    return np.stack([xd, yd], axis=-1)
+
+
+def undistort(xy_d, dist, iterations: int = 30) -> np.ndarray:
+    """Invert :func:`distort` by fixed-point iteration (converges for phone-sized k)."""
+    xy_d = np.asarray(xy_d, float)
+    k1, k2, p1, p2 = dist
+    xy = xy_d.copy()
+    for _ in range(iterations):
+        x, y = xy[..., 0], xy[..., 1]
+        r2 = x * x + y * y
+        radial = 1 + k1 * r2 + k2 * r2 * r2
+        dx = 2 * p1 * x * y + p2 * (r2 + 2 * x * x)
+        dy = p1 * (r2 + 2 * y * y) + 2 * p2 * x * y
+        xy = np.stack([(xy_d[..., 0] - dx) / radial, (xy_d[..., 1] - dy) / radial], axis=-1)
+    return xy
+
+
+def project_points(X, R, t, K, dist=(0.0, 0.0, 0.0, 0.0)) -> np.ndarray:
+    """Board/world points (N, 3) -> distorted pixels (N, 2) for pose (R, t)."""
+    Xc = np.asarray(X, float) @ np.asarray(R).T + np.asarray(t)
+    xy = distort(Xc[:, :2] / Xc[:, 2:], dist)
+    return np.c_[K[0, 0] * xy[:, 0] + K[0, 1] * xy[:, 1] + K[0, 2], K[1, 1] * xy[:, 1] + K[1, 2]]
+
+
+# -- full calibration -----------------------------------------------------------------
+
+INTRINSIC_NAMES = ("fx", "fy", "cx", "cy", "k1", "k2", "p1", "p2")
+
+
+@dataclass
+class CameraCalibration:
+    """A calibrated camera: intrinsics K, distortion (k1, k2, p1, p2) and image size."""
+
+    K: np.ndarray
+    dist: np.ndarray
+    image_size: tuple[int, int]
+    rms: float = float("nan")  # reprojection error over all corners, pixels
+    std: dict[str, float] = field(default_factory=dict)  # 1-sigma of each intrinsic
+    rvecs: list[np.ndarray] = field(default_factory=list)  # board pose per view
+    tvecs: list[np.ndarray] = field(default_factory=list)
+    view_rms: list[float] = field(default_factory=list)
+
+    @property
+    def fovy(self) -> float:
+        """Vertical field of view (degrees) of the undistorted camera."""
+        return float(np.degrees(2 * np.arctan(0.5 * self.image_size[1] / self.K[1, 1])))
+
+    def normalised(self, pixels) -> np.ndarray:
+        """Distorted pixels (..., 2) -> undistorted normalised coordinates (x/z, y/z)."""
+        p = np.asarray(pixels, float)
+        fx, s, cx = self.K[0]
+        fy, cy = self.K[1, 1], self.K[1, 2]
+        y = (p[..., 1] - cy) / fy
+        x = (p[..., 0] - cx - s * y) / fx
+        return undistort(np.stack([x, y], axis=-1), self.dist)
+
+    def undistort_pixels(self, pixels) -> np.ndarray:
+        """Distorted pixels -> where an ideal lens with the same K would have put them."""
+        xy = self.normalised(pixels)
+        return np.stack([self.K[0, 0] * xy[..., 0] + self.K[0, 2], self.K[1, 1] * xy[..., 1] + self.K[1, 2]], axis=-1)
+
+    def board_pose(self, object_points, image_points) -> tuple[np.ndarray, np.ndarray, float]:
+        """Pose (R, t) of a board in one image with the intrinsics fixed, and its rms (px)."""
+        X = np.asarray(object_points, float)
+        xy = self.normalised(image_points)
+        R, t = pose_from_homography(np.eye(3), homography(X[:, :2], xy))
+        x0 = np.r_[matrix_to_rotvec(R), t]
+
+        def residual(p):
+            return (project_points(X, rotvec_to_matrix(p[:3]), p[3:], self.K, self.dist) - image_points).ravel()
+
+        p, _, _ = _levenberg_marquardt(residual, x0, lambda p: _fd_jacobian(residual, p))
+        r = residual(p)
+        return rotvec_to_matrix(p[:3]), p[3:], float(np.sqrt(np.mean(r**2) * 2))
+
+    def to_dict(self) -> dict:
+        return {
+            "K": self.K.tolist(),
+            "dist": list(map(float, self.dist)),
+            "image_size": list(self.image_size),
+            "rms": self.rms,
+            "std": self.std,
+        }
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "CameraCalibration":
+        return cls(
+            K=np.asarray(d["K"], float),
+            dist=np.asarray(d["dist"], float),
+            image_size=tuple(d["image_size"]),
+            rms=d.get("rms", float("nan")),
+            std=dict(d.get("std", {})),
+        )
+
+    def save(self, path) -> None:
+        Path(path).write_text(json.dumps(self.to_dict(), indent=2) + "\n")
+
+    @classmethod
+    def load(cls, path) -> "CameraCalibration":
+        return cls.from_dict(json.loads(Path(path).read_text()))
+
+
+def _fd_jacobian(residual, p: np.ndarray, cols=None) -> np.ndarray:
+    """Central-difference Jacobian of ``residual`` w.r.t. ``p[cols]`` (all by default)."""
+    cols = range(p.size) if cols is None else cols
+    out = []
+    for i in cols:
+        h = 1e-6 * max(abs(p[i]), 1.0)
+        e = np.zeros_like(p)
+        e[i] = h
+        out.append((residual(p + e) - residual(p - e)) / (2 * h))
+    return np.stack(out, axis=1)
+
+
+def _levenberg_marquardt(residual, x0, jacobian, max_iter: int = 100, tol: float = 1e-12):
+    """Plain LM with multiplicative damping on the diagonal of J^T J (Marquardt)."""
+    x = np.asarray(x0, float).copy()
+    r = residual(x)
+    cost = r @ r
+    lam = 1e-3
+    J = jacobian(x)
+    for _ in range(max_iter):
+        A = J.T @ J
+        g = J.T @ r
+        improved = False
+        while lam < 1e12:
+            step = np.linalg.solve(A + lam * np.diag(np.diag(A) + 1e-12), -g)
+            r_new = residual(x + step)
+            cost_new = r_new @ r_new
+            if cost_new < cost:
+                improved = True
+                break
+            lam *= 10
+        if not improved:
+            break
+        rel = (cost - cost_new) / max(cost, 1e-300)
+        x, r, cost = x + step, r_new, cost_new
+        lam = max(lam / 10, 1e-12)
+        if rel < tol or np.linalg.norm(step) < tol * (np.linalg.norm(x) + tol):
+            break
+        J = jacobian(x)
+    return x, r, J
+
+
+def calibrate(object_points, image_points, image_size, fix_distortion: bool = False) -> CameraCalibration:
+    """Zhang's calibration from >= 3 views of a planar target.
+
+    ``object_points``: (N, 3) board corners (z = 0), shared by all views, or one array
+    per view. ``image_points``: one (N, 2) array of detected pixels per view.
+    """
+    views = [np.asarray(p, float) for p in image_points]
+    objs = object_points if isinstance(object_points, (list, tuple)) else [object_points] * len(views)
+    objs = [np.asarray(X, float) for X in objs]
+    if len(views) < 3:
+        raise ValueError("need at least 3 views of the board")
+    if np.any([np.abs(X[:, 2]).max() > 1e-9 for X in objs]):
+        raise ValueError("board points must have z = 0")
+
+    Hs = [homography(X[:, :2], p) for X, p in zip(objs, views)]
+    K0 = intrinsics_from_homographies(Hs, image_size=image_size)
+    poses = [pose_from_homography(K0, H) for H in Hs]
+    n_int = 4 if fix_distortion else 8
+    x0 = np.r_[K0[0, 0], K0[1, 1], K0[0, 2], K0[1, 2], np.zeros(n_int - 4)]
+    for R, t in poses:
+        x0 = np.r_[x0, matrix_to_rotvec(R), t]
+
+    sizes = [2 * len(p) for p in views]
+    starts = np.cumsum([0] + sizes)
+
+    def unpack(x):
+        K = np.array([[x[0], 0, x[2]], [0, x[1], x[3]], [0, 0, 1.0]])
+        dist = np.r_[x[4:n_int], np.zeros(8 - n_int)]
+        return K, dist
+
+    def view_residual(x, i):
+        K, dist = unpack(x)
+        p = x[n_int + 6 * i : n_int + 6 * i + 6]
+        return (project_points(objs[i], rotvec_to_matrix(p[:3]), p[3:], K, dist) - views[i]).ravel()
+
+    def residual(x):
+        return np.concatenate([view_residual(x, i) for i in range(len(views))])
+
+    def jacobian(x):
+        # intrinsics touch every residual; a view's pose only touches its own block
+        J = np.zeros((starts[-1], x.size))
+        J[:, :n_int] = _fd_jacobian(residual, x, range(n_int))
+        for i in range(len(views)):
+            cols = range(n_int + 6 * i, n_int + 6 * i + 6)
+            J[starts[i] : starts[i + 1], n_int + 6 * i : n_int + 6 * i + 6] = _fd_jacobian(
+                lambda xx: view_residual(xx, i), x, cols
+            )
+        return J
+
+    x, r, J = _levenberg_marquardt(residual, x0, jacobian, max_iter=200)
+    K, dist = unpack(x)
+    dof = max(r.size - x.size, 1)
+    sigma2 = (r @ r) / dof
+    try:
+        cov = np.linalg.inv(J.T @ J) * sigma2
+        std = {name: float(np.sqrt(cov[i, i])) for i, name in enumerate(INTRINSIC_NAMES[:n_int])}
+    except np.linalg.LinAlgError:
+        std = {}
+    view_rms = [float(np.sqrt(np.mean(r[starts[i] : starts[i + 1]] ** 2) * 2)) for i in range(len(views))]
+    return CameraCalibration(
+        K=K,
+        dist=dist[:4],
+        image_size=tuple(int(v) for v in image_size),
+        rms=float(np.sqrt(np.mean(r**2) * 2)),
+        std=std,
+        rvecs=[x[n_int + 6 * i : n_int + 6 * i + 3].copy() for i in range(len(views))],
+        tvecs=[x[n_int + 6 * i + 3 : n_int + 6 * i + 6].copy() for i in range(len(views))],
+        view_rms=view_rms,
+    )
