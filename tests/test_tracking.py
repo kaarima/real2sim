@@ -76,3 +76,35 @@ def test_video_roundtrip(tmp_path):
     assert back.shape == frames.shape and fps == pytest.approx(30)
     tr = track_marker(back, fps)
     assert np.abs(tr.raw[:, 0] - (30 + 2 * np.arange(10))).max() < 1.0
+
+
+def test_detect_motion_start_on_a_dropped_pendulum_with_rest_frames():
+    from real2sim.identify import TIME_OFFSET, Problem, identify
+    from real2sim.render import project
+    from real2sim.scenes import get_scene
+    from real2sim.tracking import detect_motion_start
+
+    scene = get_scene("pendulum")
+    cam = scene.default_camera
+    truth = {"length": 0.42, "initial_angle": 1.1}
+    rate, fps = 600, 30
+    fine = scene.rollout(truth, duration=2.0, fps=rate).pos
+    # 12 frames at rest, then the release happens 0.35 frame after frame 11
+    rest_n, lag = 12, 7  # 7/600 s = 0.35 frame
+    t_idx = np.r_[np.zeros(rest_n, int), (np.arange(1, 50) * (rate // fps) - lag)]
+    pix = project(cam, fine[t_idx], 640, 480) + np.random.default_rng(0).normal(0, 0.25, size=(len(t_idx), 2))
+    start = detect_motion_start(pix)
+    assert start in (rest_n - 1, rest_n)
+    problem = Problem(scene, pix[start:], free=list(truth) + [TIME_OFFSET], fps=fps, camera=cam, max_offset_frames=1.5)
+    res = identify(problem, seed=0, max_evals=600)
+    assert res.estimate["length"] == pytest.approx(0.42, rel=0.005)
+    # frame ``start`` is at sim time (start - 11 - 0.35) frames: negative = before the release
+    assert res.estimate[TIME_OFFSET] * fps == pytest.approx(start - (rest_n - 1) - 0.35, abs=0.1)
+
+
+def test_detect_motion_start_raises_without_motion():
+    from real2sim.tracking import detect_motion_start
+
+    still = np.full((30, 2), 100.0) + np.random.default_rng(1).normal(0, 0.2, size=(30, 2))
+    with pytest.raises(ValueError):
+        detect_motion_start(still)

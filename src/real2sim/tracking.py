@@ -103,6 +103,42 @@ class Track:
     def found(self) -> np.ndarray:
         return np.isfinite(self.raw[:, 0])
 
+    def slice(self, start: int, stop: int | None = None) -> "Track":
+        return Track(raw=self.raw[start:stop], filtered=self.filtered[start:stop], area=self.area[start:stop])
+
+
+def detect_motion_start(
+    pixels: np.ndarray, rest_frames: int = 10, k: float = 6.0, min_px: float = 0.75, persist: int = 3
+) -> int:
+    """Index of the last frame before the object starts moving (the release).
+
+    The clip should start with the object at rest (the capture guide asks for ~1 s).
+    The rest position and its jitter come from the first ``rest_frames`` found points;
+    motion starts at the first frame that stays more than ``k`` jitter-sigmas (and at
+    least ``min_px``) away for ``persist`` frames. From there we walk back to the last
+    frame still within 2 sigmas of rest, because a dropped object moves less than a
+    pixel in its first frame. The release lies between the returned frame and the next
+    one, so fit with ``"time_offset"`` free (``max_offset_frames`` of 1-2); it comes out
+    negative, minus the fraction of a frame the release happened after that frame.
+    """
+    p = np.asarray(pixels, float)
+    found = np.where(np.isfinite(p[:, 0]))[0]
+    if len(found) < rest_frames + persist:
+        raise ValueError("track too short to find the start of the motion")
+    rest = p[found[:rest_frames]]
+    centre = np.median(rest, axis=0)
+    d = np.linalg.norm(p - centre, axis=1)
+    sigma = 1.4826 * np.median(np.abs(d[found[:rest_frames]] - np.median(d[found[:rest_frames]]))) + 1e-9
+    sigma = max(sigma, float(np.std(d[found[:rest_frames]])))
+    moving = np.nan_to_num(d, nan=0.0) > max(k * sigma, min_px)
+    for i in range(found[rest_frames - 1], len(p) - persist + 1):
+        if moving[i : i + persist].all():
+            j = i - 1
+            while j > 0 and not (np.isfinite(d[j]) and d[j] <= max(2 * sigma, 0.25)):
+                j -= 1
+            return max(j, 0)
+    raise ValueError("no motion found: the marker never leaves its rest position")
+
 
 def track_marker(
     frames: np.ndarray,

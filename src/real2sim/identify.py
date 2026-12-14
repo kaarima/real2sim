@@ -7,8 +7,9 @@ for masses, friction coefficients and gains alike.
 Observations are either world positions (N, 3) of the tracked point or pixel tracks
 (N, 2) together with the :class:`~real2sim.scenes.CameraSpec` that produced them.
 
-Besides the scene's own parameters, ``free`` may contain ``"time_offset"``: the time
-(seconds) between the first observed frame and the start of the simulation. A real
+Besides the scene's own parameters, ``free`` may contain ``"time_offset"``: the sim time
+(seconds) of the first observed frame, i.e. negative when the clip starts a little
+before the release and positive when it starts after it. A real
 clip's first frame never falls exactly on the release, and at 30 fps half a frame of
 mismatch is enough to bias a fitted velocity or drop height.
 """
