@@ -16,7 +16,7 @@ Work top to bottom. Each item ends with code that runs and tests that pass. CPU 
 
 ## M3 – Video → trajectory
 - [x] Simple colour/marker tracker (OpenCV) for controlled videos
-- [ ] Camera calibration from a checkerboard / known object size
+- [x] Camera calibration from a checkerboard / known object size
 - [ ] Learned keypoint or pose tracker option
 - [x] Synthetic-video end-to-end test: render → track → identify → compare to ground truth
 

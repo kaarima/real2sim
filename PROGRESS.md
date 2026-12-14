@@ -2,6 +2,47 @@
 
 Newest entry first. Each entry: what was done, decisions, what's next.
 
+## 2026-12-14
+Done
+- M3: camera calibration from scratch (`real2sim.calib`): normalised DLT homographies, Zhang's
+  closed-form intrinsics, pose from homography, (k1, k2, p1, p2) distortion, Levenberg-Marquardt
+  with a block-sparse finite-difference Jacobian and 1-sigma errors. Matches `cv2.calibrateCamera`
+  to 1e-4 on the same corners. Checkerboard corners are detected with OpenCV; a NumPy
+  checkerboard renderer (distorted camera, supersampled) makes test images without OpenGL.
+- `SceneView`: maps phone pixels (distortion, off-centre principal point, roll) exactly into the
+  simulator's ideal `CameraSpec`. Built from one upright board in the plane of motion
+  (`view_from_board`) or, without a board, from two ruler marks + the phone's field of view
+  (`view_from_ruler`). Pipeline: `calibrate_from_track`, and both entry points accept a SceneView.
+- Experiment `docs/results/calibration.md`: ignoring the lens biases friction / pendulum length /
+  damping by 2–6 % (fit RMSE 5–8 px); a ruler gets it to ~0.2 %; the board to the noise level.
+- Time alignment: optional `time_offset` free parameter (sub-frame, interpolated sim) and
+  `tracking.detect_motion_start` for clips that begin at rest. Half a frame of misalignment at
+  30 fps biased the fitted launch speed by > 1 %; with the offset free it is back to < 0.3 %.
+- Capture guide: how to film the calibration clip and the upright board, code to run them.
+
+Decisions
+- Corner detection stays with OpenCV (an input step, like video decoding); all geometry after it
+  is ours. Corners are reordered so the first one is the image's top-left (OpenCV can return a
+  board 180° flipped, which would put the camera on the wrong side in `view_from_board`).
+- Keep `CameraSpec` simple (no roll, no distortion): instead of extending the simulator's camera,
+  map the tracked pixels into it. Same camera centre, so the mapping is exact.
+- Pixel conventions: calibration uses OpenCV's (centres at integers), tracker and sim use +0.5;
+  `SceneView` converts.
+- `time_offset` is the sim time of the first observed frame (negative when the clip starts
+  before the release); it is dropped from `Identification.params` so they stay valid scene params.
+
+Next
+- M4: held-out validation on synthetic data (fit on one launch speed, predict another), then the
+  same on the first real clips.
+- M4: record the first real session (see list below) and run calibration → tracking → fit.
+- Wire `detect_motion_start` + `time_offset` + `SceneView` into a `run_clip(folder)` for real clips.
+
+Videos to record (first real session, see `docs/capture_guide.md`)
+- `calib_checkerboard.mp4` (~20 s, board moved slowly), `board_in_plane.mp4` (2 s, upright board,
+  measure its top-left inner corner), `ruler.mp4` (2 s)
+- 3 × `slide_*` (pushed book or block), 3 × `drop_*` (tennis or ping-pong ball, 120 fps if possible),
+  3 × `pendulum_*` (keys on a string, ≥ 10 s). Each clip starts with ~1 s at rest.
+
 ## 2026-12-13 (evening)
 Done
 - M1: five parameterized scenes behind one `Scene` API (sliding block, bouncing ball, rolling
