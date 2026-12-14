@@ -22,10 +22,19 @@ saves hours of fiddling later.
    looking **perpendicular to the plane of motion** (side view).
 2. Use the main (1×) lens, no zoom, landscape orientation. Turn off stabilisation if
    the phone allows it (it crops and warps frames).
-3. Record **one calibration clip** first: slowly move the checkerboard through the
-   view (tilted at various angles, near the corners too) for ~20 s. Then do not touch
-   the phone or the zoom for the rest of the session.
-4. Put the ruler **in the plane of motion** and record 2 s of it (scale reference).
+3. Record **one calibration clip** first (`calib_checkerboard.mp4`): hold the board
+   with its long side horizontal and move it **slowly** through the view for ~20 s,
+   tilted ±30–40° in different directions, close to the corners and edges of the image
+   too. Pause briefly at each pose (blurred frames are skipped). Then do not touch the
+   phone or the zoom for the rest of the session.
+4. **Board in the plane of motion** (`board_in_plane.mp4`, 2 s): stand the board upright
+   exactly where the motion will happen (e.g. against the side of the sliding path),
+   long side horizontal, facing the phone. Measure where its **top-left inner corner**
+   is: x along the motion and height z above the table/floor, in metres. This fixes
+   where the phone is in the scene.
+5. Put the ruler **in the plane of motion** and record 2 s of it (`ruler.mp4`). This is
+   the fallback if the board clips fail: two marks of known position give scale, roll
+   and position, but not lens distortion or tilt (see `docs/results/calibration.md`).
 
 ## Clips
 
@@ -46,6 +55,7 @@ held out for validation).
 ```
 data/real/<session>/
   calib_checkerboard.mp4
+  board_in_plane.mp4
   ruler.mp4
   slide_01/
     video.mp4
@@ -75,10 +85,34 @@ data/real/<session>/
 `start_frame` is the first frame of the free motion (release); frames before it are
 ignored. Leave `scale_m_per_px` empty when a checkerboard calibration exists.
 
+## From the calibration clips to the simulator's camera
+
+```python
+from real2sim import calib
+from real2sim.tracking import read_video
+
+pattern, square = (9, 6), 0.025          # inner corners, square size in metres
+cam = calib.calibrate_from_video("data/real/s1/calib_checkerboard.mp4", pattern, square)
+print(cam.rms, cam.view_rms)             # aim for < 0.5 px; check no view is far off
+cam.save("data/real/s1/camera.json")
+
+frames, _ = read_video("data/real/s1/board_in_plane.mp4", max_frames=1)
+corners = calib.detect_corners(frames[0], pattern)
+R, t, rms = cam.board_pose(calib.board_points(pattern, square), corners)
+view = calib.view_from_board(cam, R, t, calib.upright_board(top_left=(0.10, 0.25)))
+print(view.camera, view.roll)            # the camera to pass to the pipeline
+```
+
+`calibrate_from_frames(frames, fps, scene, view, ...)` then maps the tracked pixels
+into the simulator's camera before fitting. Without a board, use
+`calib.view_from_ruler(p_a, p_b, (x_a, z_a), (x_b, z_b), image_size, fovy)` with the
+pixel positions of the two ruler marks and their (x, z) in the plane of motion.
+
 ## Checklist before leaving
 
 - [ ] the marker is visible and in focus in every frame of every clip
 - [ ] nothing else red in view
 - [ ] phone did not move between calibration clip and motion clips
+- [ ] top-left inner corner of the upright board measured (x, z)
 - [ ] masses / lengths written down in each `clip.json`
 - [ ] 3 repetitions of each motion

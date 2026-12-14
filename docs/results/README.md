@@ -7,6 +7,7 @@ All numbers come from scripts in `experiments/` and are reproducible on a laptop
 | [identifiability.md](identifiability.md) | from a clean-ish 3D track (2 mm noise), which parameters can be recovered at all? |
 | [optimizers.md](optimizers.md) | CMA-ES vs. finite-difference Levenberg-Marquardt vs. finite-difference Adam at equal rollout budget |
 | [synthetic_e2e.md](synthetic_e2e.md) | full pipeline on rendered videos: render → colour tracking → calibration |
+| [calibration.md](calibration.md) | checkerboard camera calibration: how many views, and what skipping it costs |
 
 ![identifiability](identifiability.png)
 
@@ -47,9 +48,19 @@ All numbers come from scripts in `experiments/` and are reproducible on a laptop
    speed-proportional tracker "error". Call `mj_kinematics` (or `mj_forward`) before
    reading positions.
 
+7. **Calibrate the camera, or at least put a ruler in the shot.** Assuming an ideal lens
+   (a phone's nominal field of view, no distortion, centred principal point) biases
+   friction, pendulum length and damping by 2–6 % even with the true camera pose, and the
+   fit RMSE jumps to 5–8 px. Two marks of known position in the plane of motion (a ruler)
+   remove most of it (0.1–0.3 %); a checkerboard calibration brings it down to the noise
+   level. The calibration is written from scratch (Zhang's method + Levenberg-Marquardt)
+   and agrees with `cv2.calibrateCamera` to 1e-4.
+
 ## Limitations
 
 - The Laplace intervals model random tracking noise only. Systematic errors (marker shading,
   lens distortion, wrong camera pose) bias the estimate without widening the interval, and on
   bounces the rugged loss makes the intervals overconfident.
-- The camera is assumed known. Calibration from a checkerboard / known object size is next.
+- Camera calibration is tested on rendered checkerboards only (exact lens model, no motion
+  blur, perfectly flat board). Real phones also have rolling shutter and video
+  stabilisation, which the model does not cover; turn stabilisation off when filming.
