@@ -133,3 +133,34 @@ def test_board_pose_with_known_intrinsics_and_save_load(tmp_path):
     again = calib.CameraCalibration.load(tmp_path / "camera.json")
     assert again.K == pytest.approx(cam.K) and again.dist == pytest.approx(cam.dist)
     assert again.fovy == pytest.approx(np.degrees(2 * np.arctan(240 / 815)))
+
+
+def test_detect_and_calibrate_from_rendered_checkerboards():
+    pytest.importorskip("cv2")
+    cam_true = calib.CameraCalibration(K=K_TRUE, dist=DIST_TRUE, image_size=SIZE)
+    X = calib.board_points(PATTERN, SQUARE)
+    views, errors = [], []
+    for R, t in random_poses(8, seed=6):
+        img = calib.render_checkerboard(cam_true, R, t, PATTERN, SQUARE)
+        corners = calib.detect_corners(img, PATTERN)
+        assert corners is not None
+        truth = calib.project_points(X, R, t, K_TRUE, DIST_TRUE)
+        errors.append(np.linalg.norm(corners - truth, axis=1))
+        views.append(corners)
+    assert np.sqrt(np.mean(np.concatenate(errors) ** 2)) < 0.15  # sub-pixel corners, right order
+    cam = calib.calibrate(X, views, SIZE)
+    assert cam.K[:2, :2] == pytest.approx(K_TRUE[:2, :2], rel=0.01)
+    assert cam.K[:2, 2] == pytest.approx(K_TRUE[:2, 2], abs=3.0)
+
+
+def test_calibrate_from_video(tmp_path):
+    pytest.importorskip("cv2")
+    from real2sim.tracking import write_video
+
+    cam_true = calib.CameraCalibration(K=K_TRUE, dist=DIST_TRUE, image_size=SIZE)
+    frames = [calib.render_checkerboard(cam_true, R, t, PATTERN, SQUARE) for R, t in random_poses(6, seed=7)]
+    frames = np.repeat(np.stack(frames)[..., None], 3, axis=-1)
+    write_video(frames, tmp_path / "calib.mp4", fps=30)
+    cam = calib.calibrate_from_video(tmp_path / "calib.mp4", PATTERN, SQUARE, step=1)
+    assert len(cam.view_rms) >= 5
+    assert cam.K[:2, :2] == pytest.approx(K_TRUE[:2, :2], rel=0.02)

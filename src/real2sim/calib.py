@@ -414,3 +414,124 @@ def calibrate(object_points, image_points, image_size, fix_distortion: bool = Fa
         tvecs=[x[n_int + 6 * i + 3 : n_int + 6 * i + 6].copy() for i in range(len(views))],
         view_rms=view_rms,
     )
+
+
+# -- checkerboard images: synthetic renderer and detector -----------------------------
+
+
+_RAY_CACHE: dict = {}
+
+
+def _pixel_rays(cam: CameraCalibration, supersample: int) -> np.ndarray:
+    """Viewing rays (H*ss, W*ss, 3) through sub-pixel centres; cached per camera.
+
+    Undistorting a full image is the slow part of rendering and does not depend on
+    the board pose, so it is done once per camera.
+    """
+    key = (cam.K.tobytes(), np.asarray(cam.dist, float).tobytes(), tuple(cam.image_size), supersample)
+    if key not in _RAY_CACHE:
+        w, h = cam.image_size
+        o = (np.arange(supersample) + 0.5) / supersample - 0.5
+        u = (np.arange(w)[:, None] + 0.5 + o[None, :]).ravel()
+        v = (np.arange(h)[:, None] + 0.5 + o[None, :]).ravel()
+        uu, vv = np.meshgrid(u, v)
+        # pixel centres are at integer + 0.5 in the renderer, at integers for OpenCV corners
+        xy = cam.normalised(np.stack([uu - 0.5, vv - 0.5], axis=-1))
+        _RAY_CACHE.clear()  # keep one camera: a full ray grid is tens of MB
+        _RAY_CACHE[key] = np.concatenate([xy, np.ones(xy.shape[:-1] + (1,))], axis=-1)
+    return _RAY_CACHE[key]
+
+
+def render_checkerboard(
+    cam: CameraCalibration,
+    R,
+    t,
+    pattern: tuple[int, int] = (9, 6),
+    square: float = 0.025,
+    supersample: int = 2,
+    background: float = 0.45,
+) -> np.ndarray:
+    """Grey uint8 image (H, W) of a printed checkerboard seen by a distorted camera.
+
+    The board has ``pattern`` inner corners (so cols+1 x rows+1 squares) and a white
+    margin of one square, like a sheet printed for calibration. Each pixel is the mean
+    of ``supersample``^2 rays, which gives the soft edges a real camera produces.
+    """
+    w, h = cam.image_size
+    R, t = np.asarray(R, float), np.asarray(t, float)
+    cols, rows = pattern
+    d = _pixel_rays(cam, supersample)
+    n = R[:, 2]
+    s = (n @ t) / (d @ n)
+    Xb = (s[..., None] * d - t) @ R  # board coordinates
+    bx, by = Xb[..., 0] / square, Xb[..., 1] / square
+    img = np.full(bx.shape, background)
+    sheet = (bx >= -2) & (bx <= cols + 1) & (by >= -2) & (by <= rows + 1) & (s > 0)
+    squares = (bx >= -1) & (bx < cols) & (by >= -1) & (by < rows) & sheet
+    img[sheet] = 0.95
+    black = (np.floor(bx).astype(int) + np.floor(by).astype(int)) % 2 == 0
+    img[squares & black] = 0.08
+    img = img.reshape(h, supersample, w, supersample).mean(axis=(1, 3))
+    return np.clip(img * 255 + 0.5, 0, 255).astype(np.uint8)
+
+
+def detect_corners(image, pattern: tuple[int, int] = (9, 6)) -> np.ndarray | None:
+    """Inner corners (cols*rows, 2) of a checkerboard in an image, or None (OpenCV).
+
+    Detection is the one step done with OpenCV; everything after it is from scratch.
+    OpenCV may list the corners starting from either end of the board, so the order
+    is fixed here: the first corner is the one nearer the image's top-left.
+    """
+    import cv2
+
+    gray = np.asarray(image)
+    if gray.ndim == 3:
+        gray = cv2.cvtColor(np.ascontiguousarray(gray), cv2.COLOR_RGB2GRAY)
+    flags = cv2.CALIB_CB_ADAPTIVE_THRESH | cv2.CALIB_CB_NORMALIZE_IMAGE
+    ok, corners = cv2.findChessboardCorners(gray, tuple(pattern), flags=flags)
+    if not ok:
+        return None
+    criteria = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 50, 1e-3)
+    corners = cv2.cornerSubPix(gray, corners, (5, 5), (-1, -1), criteria).reshape(-1, 2).astype(float)
+    if corners[0].sum() > corners[-1].sum():
+        corners = corners[::-1].copy()
+    return corners
+
+
+def calibrate_from_video(
+    path, pattern: tuple[int, int] = (9, 6), square: float = 0.025, max_views: int = 25, step: int = 10
+) -> CameraCalibration:
+    """Calibrate from a clip of a checkerboard moved in front of the camera.
+
+    Looks at every ``step``-th frame (streamed, so long 4K clips fit in memory), keeps
+    the frames where the board is found and uses up to ``max_views`` of them, spread
+    evenly over the clip. Views with a reprojection error far above the rest (motion
+    blur, wrong corner order) are dropped and the calibration is run again.
+    """
+    import cv2
+
+    cap = cv2.VideoCapture(str(path))
+    if not cap.isOpened():
+        raise FileNotFoundError(path)
+    found, size, i = [], None, 0
+    while True:
+        ok, bgr = cap.read()
+        if not ok:
+            break
+        if i % step == 0:
+            size = (bgr.shape[1], bgr.shape[0])
+            corners = detect_corners(bgr[..., ::-1], pattern)
+            if corners is not None:
+                found.append(corners)
+        i += 1
+    cap.release()
+    if len(found) < 3:
+        raise ValueError(f"board found in only {len(found)} frames of {path}; need >= 3")
+    keep = np.unique(np.linspace(0, len(found) - 1, min(max_views, len(found))).round().astype(int))
+    views = [found[k] for k in keep]
+    X = board_points(pattern, square)
+    cam = calibrate(X, views, size)
+    bad = np.asarray(cam.view_rms) > max(3 * np.median(cam.view_rms), 1.0)
+    if bad.any() and (~bad).sum() >= 3:
+        cam = calibrate(X, [v for v, b in zip(views, bad) if not b], size)
+    return cam
