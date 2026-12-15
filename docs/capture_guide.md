@@ -57,6 +57,7 @@ data/real/<session>/
   calib_checkerboard.mp4
   board_in_plane.mp4
   ruler.mp4
+  view.json            (written by the code below)
   slide_01/
     video.mp4
     clip.json
@@ -75,15 +76,18 @@ data/real/<session>/
   "known": {"mass": 0.057, "drop_height": 0.80},
   "free": ["restitution", "air_drag", "lateral_velocity"],
   "marker": {"hue": 0, "hue_tol": 20},
-  "start_frame": 0,
+  "start_frame": null,
   "end_frame": null,
   "scale_m_per_px": null,
   "notes": "tennis ball on wooden floor"
 }
 ```
 
-`start_frame` is the first frame of the free motion (release); frames before it are
-ignored. Leave `scale_m_per_px` empty when a checkerboard calibration exists.
+`start_frame` is the last frame before the release. Leave it `null`: the release is
+found automatically from the ~1 s at rest at the start of the clip, and the fit adds
+`time_offset` (where between two frames the release happened). Set it by hand only if
+detection picks the wrong frame. Leave `scale_m_per_px` empty when a checkerboard
+calibration exists.
 
 ## From the calibration clips to the simulator's camera
 
@@ -101,6 +105,13 @@ corners = calib.detect_corners(frames[0], pattern)
 R, t, rms = cam.board_pose(calib.board_points(pattern, square), corners)
 view = calib.view_from_board(cam, R, t, calib.upright_board(top_left=(0.10, 0.25)))
 print(view.camera, view.roll)            # the camera to pass to the pipeline
+view.save("data/real/s1/view.json")      # used by run_session
+```
+
+Then fit every clip of the session (writes `fit.json` next to each `clip.json`):
+
+```
+python experiments/fit_session.py data/real/s1
 ```
 
 `calibrate_from_frames(frames, fps, scene, view, ...)` then maps the tracked pixels
