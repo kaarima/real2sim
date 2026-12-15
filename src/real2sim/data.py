@@ -17,7 +17,7 @@ class ClipMeta:
     known: dict[str, float] = field(default_factory=dict)
     free: list[str] = field(default_factory=list)
     marker: dict[str, float] = field(default_factory=dict)
-    start_frame: int = 0
+    start_frame: int | None = None  # last frame before the release; None: detect it
     end_frame: int | None = None
     scale_m_per_px: float | None = None
     notes: str = ""
@@ -25,7 +25,7 @@ class ClipMeta:
     def validate(self) -> None:
         scene = get_scene(self.scene)  # raises on unknown scene
         names = {s.name for s in scene.params}
-        unknown = (set(self.known) | set(self.free)) - names
+        unknown = (set(self.known) | set(self.free)) - names - {"time_offset"}
         if unknown:
             raise ValueError(f"{self.scene} has no parameters {sorted(unknown)}; available: {sorted(names)}")
         both = set(self.known) & set(self.free)
@@ -35,7 +35,7 @@ class ClipMeta:
             raise ValueError("nothing to identify: 'free' is empty")
         if self.fps <= 0:
             raise ValueError("fps must be positive")
-        if self.end_frame is not None and self.end_frame <= self.start_frame:
+        if self.end_frame is not None and self.end_frame <= (self.start_frame or 0):
             raise ValueError("end_frame must be after start_frame")
         ColorSpec(**self.marker)  # raises on unknown keys
 
@@ -73,11 +73,12 @@ class Clip:
         return cls(path=folder, meta=ClipMeta.load(folder / "clip.json"))
 
     def frames(self):
-        """RGB frames of the free motion (start_frame..end_frame) and the clip's fps."""
+        """RGB frames from ``start_frame`` (or the first frame when it is not set) to
+        ``end_frame``, and the clip's fps."""
         from .tracking import read_video
 
         frames, _ = read_video(self.video, max_frames=self.meta.end_frame)
-        return frames[self.meta.start_frame :], self.meta.fps
+        return frames[self.meta.start_frame or 0 :], self.meta.fps
 
 
 def find_clips(root: str | Path) -> list[Clip]:

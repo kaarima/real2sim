@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Mapping, Sequence
 
 import numpy as np
 
 from .calib import SceneView
-from .identify import Identification, Posterior, Problem, identify, identify_curriculum, laplace
-from .scenes import CameraSpec, Scene
-from .tracking import ColorSpec, Track, track_marker
+from .data import Clip, find_clips
+from .identify import TIME_OFFSET, Identification, Posterior, Problem, identify, identify_curriculum, laplace
+from .scenes import CameraSpec, Scene, get_scene
+from .tracking import ColorSpec, Track, detect_motion_start, read_video, track_marker
 
 
 @dataclass
@@ -87,3 +90,86 @@ def calibrate_from_track(
         result = identify(problem, max_evals=max_evals, restarts=restarts, seed=seed)
     posterior = laplace(problem, result.u)
     return Calibration(track=track, problem=problem, result=result, posterior=posterior)
+
+
+# -- recorded clips (docs/capture_guide.md) ---------------------------------------------
+
+
+@dataclass
+class ClipFit:
+    clip: Clip
+    calibration: Calibration
+    release_frame: int  # last video frame before the motion starts (detected or from clip.json)
+    detected: bool  # release_frame came from detect_motion_start
+
+    @property
+    def time_offset(self) -> float | None:
+        """Fitted sim time of ``release_frame`` (s), between -1 frame and 0 when detected."""
+        return self.calibration.result.estimate.get(TIME_OFFSET)
+
+    def to_dict(self) -> dict:
+        cal = self.calibration
+        post = cal.posterior
+        return {
+            "scene": self.clip.meta.scene,
+            "params": cal.params,
+            "estimate": cal.result.estimate,
+            "std_natural": post.std,
+            "interval_2sigma": {n: list(post.interval(n)) for n in post.mean},
+            "unidentified": post.unidentified,
+            "rmse_px": cal.rmse_px,
+            "frames_used": int(len(cal.track.raw)),
+            "frames_tracked": int(cal.track.found.sum()),
+            "release_frame": self.release_frame,
+            "release_detected": self.detected,
+            "evals": cal.result.evals,
+        }
+
+
+def run_clip(
+    clip: Clip | str | Path,
+    camera: CameraSpec | SceneView,
+    *,
+    rest_frames: int = 10,
+    fit_time_offset: bool = True,
+    **fit,
+) -> ClipFit:
+    """Calibrate one recorded clip folder (``video.mp4`` + ``clip.json``).
+
+    Tracks the marker through the whole video, finds the release (the clip starts
+    with ~1 s at rest, see the capture guide) unless ``clip.json`` gives
+    ``start_frame``, and fits the clip's ``free`` parameters plus ``time_offset``
+    (where between two frames the release happened) to the motion from there on.
+    ``camera`` is the session's :class:`SceneView` (or an ideal camera for synthetic
+    clips). ``fit`` goes to :func:`calibrate_from_track`.
+    """
+    clip = clip if isinstance(clip, Clip) else Clip.open(clip)
+    meta = clip.meta
+    frames, _ = read_video(clip.video, max_frames=meta.end_frame)
+    h, w = frames.shape[1:3]
+    track = track_marker(frames, meta.fps, color=meta.color)
+    detected = meta.start_frame is None
+    start = detect_motion_start(track.raw, rest_frames=rest_frames) if detected else meta.start_frame
+    free = list(meta.free)
+    if fit_time_offset and TIME_OFFSET not in free:
+        free.append(TIME_OFFSET)
+    cal = calibrate_from_track(
+        track.slice(start), meta.fps, get_scene(meta.scene), camera, free, meta.known, image_size=(w, h), **fit
+    )
+    return ClipFit(clip=clip, calibration=cal, release_frame=int(start), detected=detected)
+
+
+def run_session(folder: str | Path, camera: CameraSpec | SceneView | None = None, **fit) -> list[ClipFit]:
+    """Calibrate every clip below ``folder`` and write ``fit.json`` next to each ``clip.json``.
+
+    The camera defaults to the session's ``view.json`` (a saved :class:`SceneView`).
+    """
+    folder = Path(folder)
+    if camera is None:
+        camera = SceneView.load(folder / "view.json")
+    results = []
+    for clip in find_clips(folder):
+        res = run_clip(clip, camera, **fit)
+        (clip.path / "fit.json").write_text(json.dumps(res.to_dict(), indent=2) + "\n")
+        results.append(res)
+    return results
