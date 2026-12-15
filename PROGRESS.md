@@ -2,6 +2,45 @@
 
 Newest entry first. Each entry: what was done, decisions, what's next.
 
+## 2026-12-15
+Done
+- M4: `JointProblem` (`real2sim.identify`): several clips of one object fitted together,
+  physics shared, each clip's start (launch speed, release angle, `time_offset`) its own,
+  named `name[i]`. Same interface as `Problem`, so CMA-ES, the curriculum, sloppiness and
+  the Laplace posterior work on it unchanged.
+- M4: `real2sim.validate.predict_heldout`: fit a new clip's start on its first 25 % with the
+  physics fixed, predict the rest. Experiment `docs/results/heldout.md`: calibrated sims
+  predict the unseen 75 % to 0.05–0.5 cm (block, cylinder, pendulum) vs. 14–31 cm with
+  default parameters; joint fit of two pendulum swings is 5× better than one swing; the
+  bouncing ball stays at 3–5 cm (1 cm with the true physics).
+- M4: `pipeline.run_clip` / `run_session` for recorded clip folders: track the whole video,
+  detect the release, fit with `time_offset` free, write `fit.json`. `SceneView.save/load`
+  (`view.json` per session), `experiments/fit_session.py`, capture guide updated.
+  `clip.json`'s `start_frame` now defaults to null (detect it).
+
+Decisions
+- Per-clip parameters are named `name[i]`; `time_offset[i]` is dropped from
+  `Identification.params` like `time_offset`.
+- Held-out clips get their own start fitted on a warmup (25 %): a new clip's launch speed or
+  release angle is new information, only the physics should carry over.
+- CMA-ES budget per fit = 300 evaluations × number of free parameters (800 flat left a
+  7-parameter joint fit at 1.8× the noise floor).
+- `time_offset` is always free for recorded clips: on a drawn test clip, 0.4 frame of
+  release mismatch biased friction by more than 5 %.
+- The Laplace posterior's relative eigenvalue cut (`rcond`) flags pendulum frictionloss as
+  unidentified even when two swings recover it to a few %, because the release angle's
+  direction dominates the spectrum. Left as is for now (noted for a later fix: judge
+  identifiability against the prior width per parameter).
+
+Next
+- M4: record the first real session (video list in the 2026-12-14 entry), save `view.json`, run
+  `experiments/fit_session.py`, then held-out validation on the third clip of each motion.
+- M4: joint fit across a session's clips of the same object (`run_session` fits each clip
+  alone today).
+- M5: domain-randomization ranges from the posterior, and a first policy trained in the
+  calibrated vs. default sim (both doable on synthetic clips before real data exists).
+- Ball: why held-out bounces drift (air drag vs. timing), maybe fit with the velocity loss.
+
 ## 2026-12-14
 Done
 - M3: camera calibration from scratch (`real2sim.calib`): normalised DLT homographies, Zhang's

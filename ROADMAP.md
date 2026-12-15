@@ -23,7 +23,9 @@ Work top to bottom. Each item ends with code that runs and tests that pass. CPU 
 ## M4 – Real videos
 - [x] Data format + capture guide for phone videos
 - [ ] Real experiments: sliding, falling, rolling objects; a robot arm
-- [ ] Held-out validation (predict a new motion with identified params)
+- [x] Held-out validation on synthetic clips (calibrate on two clips, predict a third started differently)
+- [x] `run_clip` / `run_session`: recorded clip folder → release detection → fit → `fit.json`
+- [ ] Held-out validation on the real clips
 
 ## M5 – Robot learning use
 - [ ] Train a simple policy in the calibrated vs. uncalibrated sim, compare transfer

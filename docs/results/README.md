@@ -8,6 +8,7 @@ All numbers come from scripts in `experiments/` and are reproducible on a laptop
 | [optimizers.md](optimizers.md) | CMA-ES vs. finite-difference Levenberg-Marquardt vs. finite-difference Adam at equal rollout budget |
 | [synthetic_e2e.md](synthetic_e2e.md) | full pipeline on rendered videos: render → colour tracking → calibration |
 | [calibration.md](calibration.md) | checkerboard camera calibration: how many views, and what skipping it costs |
+| [heldout.md](heldout.md) | calibrate on two clips of an object, predict a third started differently |
 
 ![identifiability](identifiability.png)
 
@@ -55,6 +56,19 @@ All numbers come from scripts in `experiments/` and are reproducible on a laptop
    remove most of it (0.1–0.3 %); a checkerboard calibration brings it down to the noise
    level. The calibration is written from scratch (Zhang's method + Levenberg-Marquardt)
    and agrees with `cv2.calibrateCamera` to 1e-4.
+
+8. **The real test is a clip you didn't fit.** Calibrated on two clips and asked to predict
+   a third (its start fitted on the first 25 %, the rest predicted), the simulator is off by
+   0.05–0.5 cm on the block, cylinder and pendulum, against 14–31 cm with default
+   parameters. Two pendulum swings fitted jointly (shared physics, own release angle and
+   release time each) predict 5× better than either swing alone: a single swing trades
+   viscous for dry friction (frictionloss came back as 0.0001 from the big swing, truth
+   0.01), two amplitudes pin both. Bounces remain the weak spot: 3–5 cm on the held-out
+   ball, against 1 cm with the true physics. Restitution comes back within 1 %, but air
+   drag is poorly determined and every later bounce compounds a small timing error.
+   Fitting more parameters needs a bigger budget: CMA-ES stopped at 800 evaluations on a
+   7-parameter joint fit sat at 1.8× the noise floor, so the budget now scales per
+   parameter.
 
 ## Limitations
 

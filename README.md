@@ -34,6 +34,9 @@ middle: sim with default parameters, right: sim after calibration.
 - restitution: within ~3 % (bounces make the loss bumpy, see below)
 - skip the camera calibration and friction / pendulum length come out 2–6 % off; a ruler in the shot gets
   that down to ~0.2 %, a checkerboard to the noise level ([calibration report](docs/results/calibration.md))
+- **predicting a clip it never saw**: calibrate on two clips, predict a third started differently. off by
+  0.05–0.5 cm for the block, cylinder and pendulum (default parameters: 14–31 cm), 3–5 cm for the bouncing
+  ball ([held-out report](docs/results/heldout.md))
 - [synthetic end-to-end table](docs/results/synthetic_e2e.md) · [identifiability report](docs/results/identifiability.md) ·
   [optimizer comparison](docs/results/optimizers.md) · [what we learned](docs/results/README.md)
 
@@ -44,12 +47,15 @@ things worth knowing before filming anything:
   problem goes away.
 - **bounces are nasty to fit.** a tiny change in bounciness moves the third bounce by a whole frame, so the loss has
   many narrow valleys. fitting the first bounce first (a horizon curriculum) helps.
+- **film each motion more than once, started differently.** one pendulum swing can't tell air-like damping from
+  dry friction in the pivot; two swings from different angles can, and predict a new swing 5× better.
 - **gradients are fast but fragile.** Levenberg-Marquardt needs ~10× fewer simulations than CMA-ES on smooth
   motions and gets stuck on contact-rich or sloppy ones. CMA-ES is the default.
 
 ## filming your own
 
 see the [capture guide](docs/capture_guide.md): tripod, red tape, checkerboard, three takes of each motion.
+then `python experiments/fit_session.py data/real/<session>` fits every clip and writes a `fit.json` next to it.
 
 ## install
 
@@ -65,6 +71,7 @@ MUJOCO_GL=egl python experiments/render_scenes.py
 MUJOCO_GL=egl python experiments/synthetic_e2e.py
 python experiments/identifiability.py
 python experiments/optimizer_comparison.py
+python experiments/heldout_validation.py    # ~35 min on a laptop CPU
 ```
 
 ## status
