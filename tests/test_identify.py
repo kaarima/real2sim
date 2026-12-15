@@ -124,3 +124,41 @@ def test_curriculum_fits_growing_prefixes_and_counts_all_rollouts():
     assert evals == sorted(evals) and evals[-1] <= res.evals
     assert res.estimate["length"] == pytest.approx(0.5, rel=0.01)
     assert res.estimate["damping"] == pytest.approx(0.08, rel=0.05)
+
+
+def _late_start(scene, truth, offset_steps, fps=30, duration=1.0):
+    """Frames that start ``offset_steps`` physics steps after the release (exact samples)."""
+    rate = round(1 / scene.timestep)
+    fine = scene.rollout(truth, duration=duration + 0.1, fps=rate).pos
+    idx = offset_steps + np.arange(int(round(duration * fps)) + 1) * (rate // fps)
+    return fine[idx]
+
+
+def test_time_offset_is_recovered_and_removes_the_velocity_bias():
+    from real2sim.identify import TIME_OFFSET
+
+    scene = get_scene("sliding_block")
+    truth = {"friction": 0.4, "initial_velocity": 2.5}
+    obs = _late_start(scene, truth, offset_steps=8)  # 8/600 s = 0.4 frame at 30 fps
+    free = ["friction", "initial_velocity"]
+    plain = identify(Problem(scene, obs, free=free, fps=30), seed=0, max_evals=400)
+    shifted = identify(Problem(scene, obs, free=free + [TIME_OFFSET], fps=30), seed=0, max_evals=600)
+    assert abs(plain.estimate["initial_velocity"] / 2.5 - 1) > 0.01  # half a frame matters
+    assert shifted.estimate[TIME_OFFSET] == pytest.approx(8 / 600, abs=0.05 / 30)
+    assert shifted.estimate["initial_velocity"] == pytest.approx(2.5, rel=0.003)
+    assert shifted.estimate["friction"] == pytest.approx(0.4, rel=0.01)
+    assert TIME_OFFSET not in shifted.params  # params stay valid scene parameters
+    scene.rollout(shifted.params, duration=0.1)
+
+
+def test_zero_time_offset_matches_the_plain_prediction():
+    from real2sim.identify import TIME_OFFSET
+
+    scene = get_scene("pendulum")
+    obs = scene.rollout({"length": 0.4}, duration=1.0, fps=30).pos
+    problem = Problem(scene, obs, free=["length", TIME_OFFSET], fps=30)
+    p = {"length": 0.4}
+    assert problem._shifted(p, 0.0) == pytest.approx(problem.predict(p), abs=1e-9)
+    # before t = 0 the pendulum hangs at its release pose
+    early = problem._shifted(p, -0.5 / 30)
+    assert early[0] == pytest.approx(obs[0], abs=1e-12)

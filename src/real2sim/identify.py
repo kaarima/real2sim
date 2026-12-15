@@ -6,6 +6,12 @@ for masses, friction coefficients and gains alike.
 
 Observations are either world positions (N, 3) of the tracked point or pixel tracks
 (N, 2) together with the :class:`~real2sim.scenes.CameraSpec` that produced them.
+
+Besides the scene's own parameters, ``free`` may contain ``"time_offset"``: the sim time
+(seconds) of the first observed frame, i.e. negative when the clip starts a little
+before the release and positive when it starts after it. A real
+clip's first frame never falls exactly on the release, and at 30 fps half a frame of
+mismatch is enough to bias a fitted velocity or drop height.
 """
 
 from __future__ import annotations
@@ -18,7 +24,9 @@ import numpy as np
 from . import cmaes
 from .losses import LOSSES
 from .render import project
-from .scenes import CameraSpec, Scene
+from .scenes import CameraSpec, ParamSpec, Scene
+
+TIME_OFFSET = "time_offset"
 
 
 @dataclass
@@ -31,14 +39,21 @@ class Problem:
     loss: str = "position"
     camera: CameraSpec | None = None  # set for pixel observations
     image_size: tuple[int, int] = (640, 480)
+    max_offset_frames: float = 1.0  # search range of "time_offset", in frames
 
     def __post_init__(self):
         self.observed = np.asarray(self.observed, float)
-        self.specs = [self.scene.spec(n) for n in self.free]
+        self.specs = [self._spec(n) for n in self.free]
         self.duration = (len(self.observed) - 1) / self.fps
         if self.observed.shape[1] == 2 and self.camera is None:
             raise ValueError("pixel observations need the camera")
         self.n_evals = 0
+
+    def _spec(self, name: str) -> ParamSpec:
+        if name == TIME_OFFSET:
+            m = self.max_offset_frames / self.fps
+            return ParamSpec(TIME_OFFSET, 0.0, -m, m, unit="s")
+        return self.scene.spec(name)
 
     # -- parameter <-> unit space ---------------------------------------------------
     def to_params(self, u: Sequence[float]) -> dict[str, float]:
@@ -51,11 +66,25 @@ class Problem:
 
     # -- objective ------------------------------------------------------------------
     def predict(self, params: Mapping[str, float]) -> np.ndarray:
-        traj = self.scene.rollout(params, duration=self.duration, fps=self.fps)
+        params = dict(params)
+        offset = params.pop(TIME_OFFSET, 0.0)
+        if offset == 0.0:
+            pos = self.scene.rollout(params, duration=self.duration, fps=self.fps).pos
+        else:
+            pos = self._shifted(params, offset)
         if self.observed.shape[1] == 2:
             w, h = self.image_size
-            return project(self.camera, traj.pos, w, h)
-        return traj.pos
+            return project(self.camera, pos, w, h)
+        return pos
+
+    def _shifted(self, params: Mapping[str, float], offset: float, oversample: int = 8) -> np.ndarray:
+        """Positions at t_i = i / fps + offset. The sim is sampled ``oversample`` times
+        per frame and interpolated linearly; before t = 0 the object is at its start."""
+        dt = self.scene.timestep
+        substeps = max(1, int(1.0 / (oversample * self.fps * dt)))  # sample on whole physics steps
+        traj = self.scene.rollout(params, duration=self.duration + abs(offset) + 1 / self.fps, fps=1.0 / (substeps * dt))
+        t = np.arange(len(self.observed)) / self.fps + offset
+        return np.stack([np.interp(t, traj.t, traj.pos[:, k]) for k in range(3)], axis=1)
 
     def __call__(self, u: Sequence[float]) -> float:
         self.n_evals += 1
@@ -136,7 +165,7 @@ def identify(
         if best is None or res.f < best.loss:
             params = problem.to_params(res.x)
             best = Identification(
-                params=params,
+                params={k: v for k, v in params.items() if k != TIME_OFFSET},  # scene parameters only
                 estimate={n: params[n] for n in problem.free},
                 loss=res.f,
                 evals=used,

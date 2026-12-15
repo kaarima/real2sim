@@ -12,6 +12,8 @@ what gets tracked.*
 
 ## how
 
+0. **calibrate the phone**: a printed checkerboard tells us the lens and where the phone stands; tracked pixels
+   are then mapped into the sim's ideal camera (Zhang's method from scratch, `real2sim.calib`)
 1. **track**: get the motion out of the video (colour marker + Kalman filter, `real2sim.tracking`)
 2. **simulate**: run the MuJoCo scene with some guessed parameters (`real2sim.scenes`)
 3. **compare**: how far off is the sim from the video (position / velocity / time-shift / DTW losses, `real2sim.losses`)
@@ -30,6 +32,8 @@ middle: sim with default parameters, right: sim after calibration.
 
 - friction, rolling resistance, pendulum length/damping: recovered within 0.1–0.4 % from a 320×240 video
 - restitution: within ~3 % (bounces make the loss bumpy, see below)
+- skip the camera calibration and friction / pendulum length come out 2–6 % off; a ruler in the shot gets
+  that down to ~0.2 %, a checkerboard to the noise level ([calibration report](docs/results/calibration.md))
 - [synthetic end-to-end table](docs/results/synthetic_e2e.md) · [identifiability report](docs/results/identifiability.md) ·
   [optimizer comparison](docs/results/optimizers.md) · [what we learned](docs/results/README.md)
 
