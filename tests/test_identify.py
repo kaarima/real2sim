@@ -162,3 +162,65 @@ def test_zero_time_offset_matches_the_plain_prediction():
     # before t = 0 the pendulum hangs at its release pose
     early = problem._shifted(p, -0.5 / 30)
     assert early[0] == pytest.approx(obs[0], abs=1e-12)
+
+
+def _pendulum_clips(truth_shared, angles, duration=4.0, fps=30, noise=0.0, seed=0):
+    from real2sim.identify import Problem
+
+    scene = get_scene("pendulum")
+    rng = np.random.default_rng(seed)
+    fixed = {"mass": 0.5}
+    problems = []
+    for a in angles:
+        obs = scene.rollout({**fixed, **truth_shared, "initial_angle": a}, duration=duration, fps=fps).pos
+        obs = obs + rng.normal(0, noise, size=obs.shape)
+        problems.append(Problem(scene, obs, free=[*truth_shared, "initial_angle"], fixed=fixed, fps=fps))
+    return problems
+
+
+def test_joint_problem_names_shared_and_per_clip_parameters():
+    from real2sim.identify import JointProblem
+
+    joint = JointProblem(_pendulum_clips({"damping": 0.05}, [0.5, 1.5], duration=1.0), shared=["damping"])
+    assert joint.free == ["damping", "initial_angle[0]", "initial_angle[1]"]
+    params = joint.to_params([0.5, 0.2, 0.8])
+    assert joint.to_unit(params) == pytest.approx([0.5, 0.2, 0.8])
+    clip1 = joint.clip_params(params, 1)
+    assert clip1["mass"] == 0.5 and clip1["initial_angle"] == params["initial_angle[1]"]
+    assert joint.predict(params).shape == joint.observed.shape
+
+
+def test_joint_loss_is_the_frame_weighted_mean_of_the_clip_losses():
+    from real2sim.identify import JointProblem
+
+    problems = _pendulum_clips({"damping": 0.05}, [0.5, 1.5], duration=1.0)
+    problems[1] = problems[1].prefix(0.5)  # clips of different length
+    joint = JointProblem(problems, shared=["damping"])
+    u = np.array([0.3, 0.4, 0.6])
+    params = joint.to_params(u)
+    l0 = problems[0](problems[0].to_unit(joint.clip_params(params, 0)))
+    l1 = problems[1](problems[1].to_unit(joint.clip_params(params, 1)))
+    n0, n1 = len(problems[0].observed), len(problems[1].observed)
+    assert joint(u) == pytest.approx((n0 * l0 + n1 * l1) / (n0 + n1))
+
+
+def test_joint_problem_rejects_clips_without_the_shared_parameter():
+    from real2sim.identify import JointProblem
+
+    problems = _pendulum_clips({"damping": 0.05}, [0.5], duration=0.5)
+    with pytest.raises(ValueError):
+        JointProblem(problems, shared=["length"])
+
+
+def test_two_amplitudes_separate_viscous_and_dry_friction():
+    """One swing can't tell damping from frictionloss (single-clip fits trade one for
+    the other); two release angles can, because dry friction matters more at small
+    amplitude. See docs/results/heldout.md."""
+    from real2sim.identify import JointProblem
+
+    truth = {"damping": 0.03, "frictionloss": 0.01}
+    problems = _pendulum_clips(truth, [0.4, 1.6], duration=3.0, noise=1e-3, seed=1)
+    res = identify(JointProblem(problems, shared=list(truth)), seed=1, max_evals=600)
+    assert res.estimate["damping"] == pytest.approx(0.03, rel=0.1)
+    assert res.estimate["frictionloss"] == pytest.approx(0.01, rel=0.2)
+    assert res.estimate["initial_angle[1]"] == pytest.approx(1.6, abs=0.01)

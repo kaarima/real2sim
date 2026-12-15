@@ -110,6 +110,111 @@ class Problem:
         return diff.ravel() / np.sqrt(max(1, valid.sum()))
 
 
+    def prefix(self, fraction: float) -> "Problem":
+        """The same problem on the first ``fraction`` of the observed frames (at least 3)."""
+        from dataclasses import replace
+
+        m = max(3, int(round(fraction * len(self.observed))))
+        return replace(self, observed=self.observed[:m])
+
+
+def clip_name(name: str, clip: int) -> str:
+    """Name of a per-clip parameter in a :class:`JointProblem`, e.g. ``initial_velocity[1]``."""
+    return f"{name}[{clip}]"
+
+
+def is_time_offset(name: str) -> bool:
+    return name == TIME_OFFSET or name.startswith(TIME_OFFSET + "[")
+
+
+class JointProblem:
+    """Several clips of the same object, fitted together.
+
+    Physical parameters (friction, restitution, damping, ...) are ``shared``: one value
+    for all clips. Everything else a clip's :class:`Problem` has free (launch speed,
+    drop height, start angle, ``time_offset``) belongs to that clip alone and is named
+    ``name[i]``. One clip often can't separate two effects that another clip, started
+    differently, can: a pendulum's viscous and dry friction both damp a single swing,
+    but they scale differently with amplitude.
+
+    The joint problem has the same interface as :class:`Problem` (``specs``,
+    ``to_params``, ``predict``, ``observed``, callable loss), so :func:`identify`,
+    :func:`identify_curriculum`, :func:`sloppiness` and :func:`laplace` work on it.
+    The loss is the frame-weighted mean of the clips' losses.
+    """
+
+    def __init__(self, problems: Sequence[Problem], shared: Sequence[str]):
+        self.problems = list(problems)
+        self.shared = list(shared)
+        if not self.problems:
+            raise ValueError("need at least one clip")
+        dims = {p.observed.shape[1] for p in self.problems}
+        if len(dims) != 1:
+            raise ValueError("all clips must be observed the same way (all pixels or all 3D)")
+        for i, p in enumerate(self.problems):
+            missing = set(self.shared) - set(p.free)
+            if missing:
+                raise ValueError(f"clip {i} does not have the shared parameters {sorted(missing)} free")
+        first = {s.name: s for s in self.problems[0].specs}
+        self.own = [[n for n in p.free if n not in self.shared] for p in self.problems]
+        self.specs = [first[n] for n in self.shared]
+        for i, (p, own) in enumerate(zip(self.problems, self.own)):
+            by_name = {s.name: s for s in p.specs}
+            self.specs += [replace_spec(by_name[n], clip_name(n, i)) for n in own]
+        self.free = [s.name for s in self.specs]
+        self.observed = np.concatenate([p.observed for p in self.problems])
+        self.n_evals = 0
+
+    @property
+    def scene(self) -> Scene:
+        return self.problems[0].scene
+
+    def to_params(self, u: Sequence[float]) -> dict[str, float]:
+        return {s.name: s.from_unit(float(x)) for s, x in zip(self.specs, u)}
+
+    def to_unit(self, params: Mapping[str, float]) -> np.ndarray:
+        return np.array([s.to_unit(params[s.name]) for s in self.specs])
+
+    def clip_params(self, params: Mapping[str, float], clip: int) -> dict[str, float]:
+        """Parameters of one clip in its own names (its fixed values, shared, own)."""
+        p = dict(self.problems[clip].fixed)
+        p.update({n: params[n] for n in self.shared})
+        p.update({n: params[clip_name(n, clip)] for n in self.own[clip]})
+        return p
+
+    def shared_params(self, params: Mapping[str, float]) -> dict[str, float]:
+        return {n: params[n] for n in self.shared}
+
+    def predict(self, params: Mapping[str, float]) -> np.ndarray:
+        return np.concatenate([p.predict(self.clip_params(params, i)) for i, p in enumerate(self.problems)])
+
+    def __call__(self, u: Sequence[float]) -> float:
+        self.n_evals += 1
+        params = self.to_params(u)
+        total, frames = 0.0, 0
+        for i, p in enumerate(self.problems):
+            try:
+                pred = p.predict(self.clip_params(params, i))
+            except Exception:
+                return float("inf")
+            if not np.all(np.isfinite(pred)):
+                return float("inf")
+            n = int(np.all(np.isfinite(p.observed), axis=1).sum())
+            total += n * LOSSES[p.loss](pred, p.observed, 1.0 / p.fps)
+            frames += n
+        return total / max(frames, 1)
+
+    def prefix(self, fraction: float) -> "JointProblem":
+        """The joint problem on the first ``fraction`` of every clip."""
+        return JointProblem([p.prefix(fraction) for p in self.problems], self.shared)
+
+
+def replace_spec(spec: ParamSpec, name: str) -> ParamSpec:
+    from dataclasses import replace
+
+    return replace(spec, name=name)
+
+
 @dataclass
 class Identification:
     params: dict[str, float]  # all parameters used for the best rollout
@@ -165,7 +270,7 @@ def identify(
         if best is None or res.f < best.loss:
             params = problem.to_params(res.x)
             best = Identification(
-                params={k: v for k, v in params.items() if k != TIME_OFFSET},  # scene parameters only
+                params={k: v for k, v in params.items() if not is_time_offset(k)},  # scene parameters only
                 estimate={n: params[n] for n in problem.free},
                 loss=res.f,
                 evals=used,
@@ -199,16 +304,12 @@ def identify_curriculum(
     fraction of the motion has a much smoother loss; fitting it first lands CMA-ES in
     the right basin, and later stages only refine (small ``refine_sigma``).
     """
-    from dataclasses import replace
-
-    n = len(problem.observed)
     x0 = None
     used = 0
     history: list[tuple[int, float]] = []
     result: Identification | None = None
     for stage, frac in enumerate(fractions):
-        m = max(3, int(round(frac * n)))
-        sub = replace(problem, observed=problem.observed[:m])
+        sub = problem.prefix(frac)
         result = identify(
             sub,
             x0=x0,
@@ -220,7 +321,7 @@ def identify_curriculum(
         history += [(used + e, f) for e, f in result.history]
         used += result.evals
         x0 = result.u
-    if len(result.history) and m != n:  # last fraction < 1: report the loss on everything
+    if len(sub.observed) != len(problem.observed):  # last fraction < 1: report the loss on everything
         result.loss = problem(result.u)
     result.evals = used
     result.history = history
