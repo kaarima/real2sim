@@ -236,3 +236,17 @@ def test_view_from_ruler_on_a_fronto_parallel_rolled_camera():
     X = np.array([[0.3, 0.0, 0.9], [0.7, 0.0, 0.1]])
     sim = view.to_sim_pixels(_video_pixels(R_wc, spec.pos, real.K, real.dist, X))
     assert sim == pytest.approx(project(view.camera, X, *SIZE), abs=1e-6)
+
+
+def test_scene_view_save_and_load_roundtrip(tmp_path):
+    from real2sim.scenes import CameraSpec
+
+    spec = CameraSpec(pos=(0.3, -1.5, 0.5), lookat=(0.3, 0.0, 0.4), fovy=50.0)
+    R_wc = _rolled_camera(spec, -2.5)
+    view = calib._scene_view(calib.CameraCalibration(K=K_TRUE, dist=DIST_TRUE, image_size=SIZE), R_wc, spec.pos, 1.5, "cam")
+    view.save(tmp_path / "view.json")
+    back = calib.SceneView.load(tmp_path / "view.json")
+    assert back.camera == view.camera
+    assert back.image_size == view.image_size
+    px = np.array([[10.0, 20.0], [300.0, 200.0]])
+    assert back.to_sim_pixels(px) == pytest.approx(view.to_sim_pixels(px), abs=1e-9)

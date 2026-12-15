@@ -600,6 +600,28 @@ class SceneView:
         v = Kc[1, 1] * xy[..., 1] + Kc[1, 2]
         return np.stack([u, v], axis=-1) + 0.5
 
+    def to_dict(self) -> dict:
+        c = self.camera
+        return {
+            "camera": {"name": c.name, "pos": list(c.pos), "lookat": list(c.lookat), "fovy": c.fovy},
+            "calib": self.calib.to_dict(),
+            "R_wc": self.R_wc.tolist(),
+        }
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "SceneView":
+        c = d["camera"]
+        spec = CameraSpec(name=c["name"], pos=tuple(c["pos"]), lookat=tuple(c["lookat"]), fovy=float(c["fovy"]))
+        return cls(camera=spec, calib=CameraCalibration.from_dict(d["calib"]), R_wc=np.asarray(d["R_wc"], float))
+
+    def save(self, path) -> None:
+        """Write the view as JSON (a session's ``view.json``, used by ``run_session``)."""
+        Path(path).write_text(json.dumps(self.to_dict(), indent=2) + "\n")
+
+    @classmethod
+    def load(cls, path) -> "SceneView":
+        return cls.from_dict(json.loads(Path(path).read_text()))
+
 
 def _scene_view(calib: CameraCalibration, R_wc: np.ndarray, pos, look_distance: float, name: str) -> SceneView:
     pos = np.asarray(pos, float)
