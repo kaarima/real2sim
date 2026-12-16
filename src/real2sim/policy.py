@@ -68,8 +68,9 @@ class Task:
         return s.low, s.high
 
     def run(self, world: Mapping[str, float], action: float) -> float:
-        """Outcome of ``action`` in the world with physics ``world``."""
-        p = {**self.fixed, **world, self.action: float(action)}
+        """Outcome of ``action`` in the world with physics ``world`` (the task's own
+        setup and the action override anything ``world`` says about the start)."""
+        p = {**world, **self.fixed, self.action: float(action)}
         return self.outcome(self.scene.rollout(p, duration=self.duration, fps=self.fps))
 
 
