@@ -224,3 +224,24 @@ def test_two_amplitudes_separate_viscous_and_dry_friction():
     assert res.estimate["damping"] == pytest.approx(0.03, rel=0.1)
     assert res.estimate["frictionloss"] == pytest.approx(0.01, rel=0.2)
     assert res.estimate["initial_angle[1]"] == pytest.approx(1.6, abs=0.01)
+
+
+def test_laplace_does_not_call_a_well_measured_friction_unidentified():
+    """A pixel track with a free time offset: the offset (searched over +-1 frame) is by
+    far the least sensitive direction in the unit box and the friction/speed pair the
+    stiffest, 1000x apart. A relative eigenvalue cut called both friction and speed
+    unidentified and gave friction the whole prior range; judged against the noise,
+    friction is known to ~1 %."""
+    from real2sim.identify import TIME_OFFSET, laplace
+    from real2sim.render import project
+
+    scene = get_scene("sliding_block")
+    cam = scene.default_camera
+    truth = {"friction": 0.55, "initial_velocity": 2.0, TIME_OFFSET: 0.004}
+    world = Problem(scene, np.zeros((31, 3)), free=[], fps=30).predict(truth)
+    px = project(cam, world, 320, 240) + np.random.default_rng(0).normal(0, 0.5, (31, 2))
+    problem = Problem(scene, px, free=list(truth), fps=30, camera=cam, image_size=(320, 240))
+    post = laplace(problem, problem.to_unit(truth))
+    assert post.unidentified == []
+    lo, hi = post.interval("friction")
+    assert lo <= 0.55 <= hi and hi / lo < 1.1
