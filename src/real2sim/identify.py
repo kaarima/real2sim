@@ -477,11 +477,13 @@ def laplace(
     (1e-3) because finite differences with the coarse step needed for contact scenes
     turn exact symmetries into eigenvalues of ~1e-4 rather than 0.
 
-    Time offsets are nuisance parameters and are profiled out before that test: the
-    eigenvalues are those of the information left for the other parameters once the
-    offsets have taken what they can explain (a Schur complement). Measured in seconds,
-    an offset is so stiff that, left in, it would push a friction known to 1 % under
-    the relative cut. The offsets' own variance comes from the full joint Gaussian.
+    A clip's start (launch speed, drop height, release angle; the scene's ``start``)
+    and its time offset are nuisance parameters and are profiled out before that test:
+    the eigenvalues are those of the information left for the physics once the start
+    has taken what it can explain (a Schur complement). A start is measured so well
+    (a drop height to a fraction of a millimetre, an offset in seconds) that, left in,
+    it would push a friction known to 1 % or a ball's air drag under the relative cut.
+    The start's own variance comes from the full joint Gaussian.
 
     Caveat: on contact-rich motions (bounces) the loss is rugged at small scales, the
     optimum sits in one of many narrow wells, and these intervals are overconfident.
@@ -498,11 +500,12 @@ def laplace(
         dof = max(1, resid.size - len(specs))
         noise_std = float(np.sqrt(resid @ resid / dof))
     F = J.T @ J
-    t = np.array([is_time_offset(s.name) for s in specs])
+    start = set(getattr(problem.scene, "start", ()))
+    t = np.array([is_time_offset(s.name) or s.name.split("[")[0] in start for s in specs])
     p = ~t
-    # information on the physical parameters with the offsets profiled out
+    # information on the physics with the start (and time offsets) profiled out
     Ftt_inv = np.linalg.pinv(F[np.ix_(t, t)]) if t.any() else np.zeros((0, 0))
-    B = -Ftt_inv @ F[np.ix_(t, p)]  # best offsets move by B dp when the others move by dp
+    B = -Ftt_inv @ F[np.ix_(t, p)]  # the best start moves by B dp when the physics moves by dp
     Fpp = F[np.ix_(p, p)] + F[np.ix_(p, t)] @ B
     Fpp = (Fpp + Fpp.T) / 2
     w, V = np.linalg.eigh(Fpp)

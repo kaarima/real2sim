@@ -245,3 +245,24 @@ def test_laplace_does_not_call_a_well_measured_friction_unidentified():
     assert post.unidentified == []
     lo, hi = post.interval("friction")
     assert lo <= 0.55 <= hi and hi / lo < 1.1
+
+
+def test_laplace_profiles_out_each_clips_start():
+    """Two pendulum swings (1.6 and 0.4 rad), physics shared. The release angles are
+    measured far better than any physics; left in the eigenvalue comparison they made
+    damping look unidentified. Profiled out, damping gets a real interval."""
+    from real2sim.identify import JointProblem, laplace
+
+    scene = get_scene("pendulum")
+    phys = {"length": 0.45, "damping": 0.03, "frictionloss": 0.01}
+    problems = []
+    for i, angle in enumerate((1.6, 0.4)):
+        obs = scene.rollout({**phys, "initial_angle": angle, "mass": 0.5}, duration=4.0, fps=30).pos
+        obs = obs + np.random.default_rng(i).normal(0, 0.002, obs.shape)
+        problems.append(Problem(scene, obs, free=[*phys, "initial_angle"], fixed={"mass": 0.5}, fps=30))
+    joint = JointProblem(problems, list(phys))
+    post = laplace(joint, joint.to_unit({**phys, "initial_angle[0]": 1.6, "initial_angle[1]": 0.4}))
+    assert "damping" not in post.unidentified
+    lo, hi = post.interval("damping")
+    assert lo <= 0.03 <= hi and hi / lo < 10
+    assert post.std["initial_angle[0]"] < 0.05  # the start keeps a small variance of its own
