@@ -140,3 +140,17 @@ def test_bounce_does_not_depend_on_impact_phase_within_a_timestep():
         i = int(np.argmin(z))
         effective.append(math.sqrt(z[i:].max() / (h0 - ball.radius)))
     assert np.ptp(effective) < 0.05
+
+
+@pytest.mark.parametrize("name", sorted(SCENES))
+def test_start_parameters_are_scene_parameters_and_physics_is_the_rest(name):
+    scene = SCENES[name]
+    names = [s.name for s in scene.params]
+    assert set(scene.start) <= set(names)
+    assert scene.physics() == [n for n in names if n not in scene.start]
+
+
+def test_start_parameters_describe_the_launch():
+    assert SCENES["sliding_block"].start == ("initial_velocity",)
+    assert "restitution" in SCENES["bouncing_ball"].physics()
+    assert "initial_angle" not in SCENES["pendulum"].physics()

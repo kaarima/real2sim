@@ -126,6 +126,10 @@ class Scene:
     name: str = "scene"
     params: tuple[ParamSpec, ...] = ()
     tracked: str = ""  # name of a site whose world position is tracked
+    # Parameters that describe how one clip starts (push speed, drop height, release
+    # angle) rather than the object itself: they change from clip to clip, the rest is
+    # the physics a calibration should carry over.
+    start: tuple[str, ...] = ()
     default_duration: float = 2.0
     default_camera: CameraSpec = CameraSpec()
     timestep: float = TIMESTEP
@@ -133,6 +137,10 @@ class Scene:
     # -- parameters -----------------------------------------------------------------
     def defaults(self) -> dict[str, float]:
         return {s.name: s.default for s in self.params}
+
+    def physics(self) -> list[str]:
+        """Names of the parameters that describe the object (everything but ``start``)."""
+        return [s.name for s in self.params if s.name not in self.start]
 
     def spec(self, name: str) -> ParamSpec:
         for s in self.params:
@@ -234,6 +242,7 @@ class SlidingBlock(Scene):
 
     name = "sliding_block"
     tracked = "marker"
+    start = ("initial_velocity",)
     default_duration = 1.5
     params = (
         ParamSpec("mass", 1.0, 0.1, 10.0, log=True, unit="kg"),
@@ -263,6 +272,7 @@ class BouncingBall(Scene):
 
     name = "bouncing_ball"
     tracked = "marker"
+    start = ("drop_height", "lateral_velocity")
     default_duration = 2.0
     radius = 0.04
     contact_stiffness = 2.0e5  # 1/s^2, contact lasts ~ pi/sqrt(k) ~ 7 ms
@@ -355,6 +365,7 @@ class RollingCylinder(Scene):
 
     name = "rolling_cylinder"
     tracked = "marker"
+    start = ("initial_velocity",)
     default_duration = 2.0
     radius = 0.04
     params = (
@@ -390,6 +401,7 @@ class Pendulum(Scene):
 
     name = "pendulum"
     tracked = "marker"
+    start = ("initial_angle",)
     default_duration = 4.0
     pivot_height = 1.0
     params = (
