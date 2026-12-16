@@ -37,6 +37,9 @@ middle: sim with default parameters, right: sim after calibration.
 - **predicting a clip it never saw**: calibrate on two clips, predict a third started differently. off by
   0.05–0.5 cm for the block, cylinder and pendulum (default parameters: 14–31 cm), 3–5 cm for the bouncing
   ball ([held-out report](docs/results/heldout.md))
+- **training a policy in it**: a policy learned in the calibrated sim pushes a block to its target within
+  0.6 cm and drops a ball to a bounce height within 1.1 cm; learned in the default sim it misses by 22 cm and
+  9 cm ([policy transfer report](docs/results/policy_transfer.md))
 - [synthetic end-to-end table](docs/results/synthetic_e2e.md) · [identifiability report](docs/results/identifiability.md) ·
   [optimizer comparison](docs/results/optimizers.md) · [what we learned](docs/results/README.md)
 
@@ -55,7 +58,8 @@ things worth knowing before filming anything:
 ## filming your own
 
 see the [capture guide](docs/capture_guide.md): tripod, red tape, checkerboard, three takes of each motion.
-then `python experiments/fit_session.py data/real/<session>` fits every clip and writes a `fit.json` next to it.
+then `python experiments/fit_session.py data/real/<session> --joint` fits every clip (clips of the same object
+together) and writes a `fit.json` next to it.
 
 ## install
 
@@ -72,6 +76,7 @@ MUJOCO_GL=egl python experiments/synthetic_e2e.py
 python experiments/identifiability.py
 python experiments/optimizer_comparison.py
 python experiments/heldout_validation.py    # ~35 min on a laptop CPU
+python experiments/policy_transfer.py       # ~7 min
 ```
 
 ## status

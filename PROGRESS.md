@@ -2,6 +2,60 @@
 
 Newest entry first. Each entry: what was done, decisions, what's next.
 
+## 2026-12-16
+Done
+- M4: `pipeline.run_object` fits a session's clips of one object together (one set of
+  physics, each clip its own start and `time_offset`); `run_session(joint=True)` groups
+  clips by a new `object` field in `clip.json`, `fit_session.py --joint`. Each scene now
+  lists its `start` parameters (push speed, drop height, release angle); `scene.physics()`
+  is the rest.
+- M5: `real2sim.randomize.Randomization`: domain-randomization ranges and samples from a
+  fit's posterior (Gaussian in log/natural coordinates, correlations kept, truncated to
+  2 sigma and to the parameter range, optional inflate and relative floor), plus the
+  uninformed `prior` box.
+- M5: `real2sim.policy`: two one-action goal tasks (push a block to a distance, drop a
+  ball to a first-bounce height) and a policy learned from simulated tries (regress the
+  action on what it achieved). Experiment `docs/results/policy_transfer.md`, 3 seeds,
+  real world = hidden physics seen once through a noisy 30/60 fps track:
+  push: default sim 22 cm off, calibrated 0.6 cm (100 % of targets within 2 cm);
+  bounce: default 9.3 cm, calibrated 1.1 cm (80 %), true physics 0.9 cm (98 %).
+- Fix: `laplace` called a friction known to 1 % "unidentified" whenever the fit had a
+  `time_offset` free, because the offset (in seconds) dominated the eigenvalues. A clip's
+  start and time offset are now profiled out (Schur complement) before the relative
+  eigenvalue test. With two pendulum swings, damping now gets a real interval.
+
+Decisions
+- First try was to judge identifiability against the noise in the unit box. Rejected:
+  it called the arm's exact mass/damping/gain scaling identified (finite differences
+  leave that direction a small non-zero eigenvalue) and the intervals then covered the
+  truth 0 % of the time. Kept the relative cut, with the start taken out first; the
+  identifiability report keeps the same flags.
+- Domain randomization samples the posterior Gaussian, not a box: when a video only
+  pins a combination (damping vs. dry friction), samples follow that combination.
+- Policy learning by regression on simulated tries (goal-conditioned supervised
+  learning): cheap, no reward shaping, and the policy only knows the physics through
+  the simulator it was trained in, which is exactly what we want to compare.
+
+Findings worth a look
+- Wide domain randomization (friction anywhere in 0.05–1) is *worse* than the default
+  sim on the push task (45 cm): averaged over worlds that need very different pushes,
+  the policy fits none of them. Randomizing is not a free substitute for measuring.
+- Calibrated DR is no better than the calibrated point on these tasks. On the ball it is
+  worse (2.5 cm vs 1.1 cm): for 2 of 3 seeds the single clip could not pin air drag, the
+  posterior fell back to its whole range, and the randomized sim became nearly as vague
+  as the uninformed one. When the ball's posterior does pin both, it is overconfident
+  (seed 1: the truth is outside the 2-sigma ranges), as the Laplace caveat says.
+
+Next
+- M4: first real session (video list in the 2026-12-14 entry), fitted with `--joint`
+  (give clips of one object the same `object` name in `clip.json`).
+- Ball: two clips jointly for air drag, and judge identifiability per parameter against
+  its prior width (frictionloss is still flagged next to a very well measured pendulum
+  length).
+- M5: a policy with feedback (several actions), and the same transfer test on real
+  objects once the session exists.
+- Test suite now takes ~70 s (> 1 min target): the joint-fit test is the slowest (20 s).
+
 ## 2026-12-15
 Done
 - M4: `JointProblem` (`real2sim.identify`): several clips of one object fitted together,

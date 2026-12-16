@@ -25,11 +25,14 @@ Work top to bottom. Each item ends with code that runs and tests that pass. CPU 
 - [ ] Real experiments: sliding, falling, rolling objects; a robot arm
 - [x] Held-out validation on synthetic clips (calibrate on two clips, predict a third started differently)
 - [x] `run_clip` / `run_session`: recorded clip folder → release detection → fit → `fit.json`
+- [x] Joint fit of a session's clips of one object (`run_object`, `run_session(joint=True)`)
 - [ ] Held-out validation on the real clips
 
 ## M5 – Robot learning use
-- [ ] Train a simple policy in the calibrated vs. uncalibrated sim, compare transfer
-- [ ] Domain-randomization ranges derived from parameter uncertainty
+- [x] Train a simple policy in the calibrated vs. uncalibrated sim, compare transfer (synthetic "real" world)
+- [x] Domain-randomization ranges derived from parameter uncertainty
+- [ ] Same comparison with the policy run on the real objects (needs the first real session)
+- [ ] A policy with feedback (several actions, a state), e.g. push the block twice to land on a mark
 
 ## M6 – Release
 - [ ] Side-by-side GIFs, benchmark table, project page

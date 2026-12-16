@@ -9,6 +9,7 @@ All numbers come from scripts in `experiments/` and are reproducible on a laptop
 | [synthetic_e2e.md](synthetic_e2e.md) | full pipeline on rendered videos: render → colour tracking → calibration |
 | [calibration.md](calibration.md) | checkerboard camera calibration: how many views, and what skipping it costs |
 | [heldout.md](heldout.md) | calibrate on two clips of an object, predict a third started differently |
+| [policy_transfer.md](policy_transfer.md) | a policy trained in the default, randomized or calibrated sim, run in the "real" world |
 
 ![identifiability](identifiability.png)
 
@@ -69,6 +70,16 @@ All numbers come from scripts in `experiments/` and are reproducible on a laptop
    Fitting more parameters needs a bigger budget: CMA-ES stopped at 800 evaluations on a
    7-parameter joint fit sat at 1.8× the noise floor, so the budget now scales per
    parameter.
+
+9. **Calibration is what makes a policy transfer.** A one-action policy (push speed for a
+   slide distance, drop height for a bounce height) learned from simulated tries in the
+   default sim misses by 22 cm (push) and 9 cm (bounce) in the "real" world; learned in
+   the sim calibrated from one noisy clip it misses by 0.6 cm and 1.1 cm, close to what
+   the true physics allows. Randomizing over the whole parameter range is worse than not
+   randomizing on the push task (45 cm): the policy averages worlds that need very
+   different pushes. Randomizing over the calibration's posterior is as good as the point
+   estimate when the posterior is sound, and worse when one clip leaves a parameter
+   unidentified (the ball's air drag): the range falls back to the prior.
 
 ## Limitations
 
