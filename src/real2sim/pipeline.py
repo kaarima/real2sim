@@ -11,7 +11,17 @@ import numpy as np
 
 from .calib import SceneView
 from .data import Clip, find_clips
-from .identify import TIME_OFFSET, Identification, Posterior, Problem, identify, identify_curriculum, laplace
+from .identify import (
+    TIME_OFFSET,
+    Identification,
+    JointProblem,
+    Posterior,
+    Problem,
+    clip_name,
+    identify,
+    identify_curriculum,
+    laplace,
+)
 from .scenes import CameraSpec, Scene, get_scene
 from .tracking import ColorSpec, Track, detect_motion_start, read_video, track_marker
 
@@ -73,6 +83,26 @@ def calibrate_from_track(
     ``curriculum`` (e.g. ``(0.4, 0.7, 1.0)``) fits growing prefixes of the track first,
     which helps for bounces and other contact-rich motions.
     """
+    problem = make_problem(track, fps, scene, camera, free, fixed, image_size, loss)
+    if curriculum:
+        result = identify_curriculum(problem, curriculum, max_evals=max_evals, restarts=restarts, seed=seed)
+    else:
+        result = identify(problem, max_evals=max_evals, restarts=restarts, seed=seed)
+    posterior = laplace(problem, result.u)
+    return Calibration(track=track, problem=problem, result=result, posterior=posterior)
+
+
+def make_problem(
+    track: Track,
+    fps: float,
+    scene: Scene,
+    camera: CameraSpec | SceneView,
+    free: Sequence[str],
+    fixed: Mapping[str, float] | None = None,
+    image_size: tuple[int, int] | None = None,
+    loss: str = "position",
+) -> Problem:
+    """The fitting problem for a pixel track, in the simulator's ideal camera."""
     observed = track.raw
     if isinstance(camera, SceneView):
         if image_size is not None and tuple(image_size) != camera.image_size:
@@ -81,15 +111,9 @@ def calibrate_from_track(
         image_size, camera = camera.image_size, camera.camera
     if image_size is None:
         raise ValueError("image_size is needed with an ideal CameraSpec")
-    problem = Problem(
+    return Problem(
         scene, observed, free=list(free), fixed=dict(fixed or {}), fps=fps, loss=loss, camera=camera, image_size=tuple(image_size)
     )
-    if curriculum:
-        result = identify_curriculum(problem, curriculum, max_evals=max_evals, restarts=restarts, seed=seed)
-    else:
-        result = identify(problem, max_evals=max_evals, restarts=restarts, seed=seed)
-    posterior = laplace(problem, result.u)
-    return Calibration(track=track, problem=problem, result=result, posterior=posterior)
 
 
 # -- recorded clips (docs/capture_guide.md) ---------------------------------------------
@@ -145,31 +169,160 @@ def run_clip(
     """
     clip = clip if isinstance(clip, Clip) else Clip.open(clip)
     meta = clip.meta
+    track, start, detected, (w, h) = _track_clip(clip, rest_frames)
+    free = list(meta.free)
+    if fit_time_offset and TIME_OFFSET not in free:
+        free.append(TIME_OFFSET)
+    cal = calibrate_from_track(
+        track, meta.fps, get_scene(meta.scene), camera, free, meta.known, image_size=(w, h), **fit
+    )
+    return ClipFit(clip=clip, calibration=cal, release_frame=int(start), detected=detected)
+
+
+def _track_clip(clip: Clip, rest_frames: int = 10) -> tuple[Track, int, bool, tuple[int, int]]:
+    """Track a clip's marker and find its release: (track from the release on, release
+    frame, whether it was detected, (width, height))."""
+    meta = clip.meta
     frames, _ = read_video(clip.video, max_frames=meta.end_frame)
     h, w = frames.shape[1:3]
     track = track_marker(frames, meta.fps, color=meta.color)
     detected = meta.start_frame is None
     start = detect_motion_start(track.raw, rest_frames=rest_frames) if detected else meta.start_frame
-    free = list(meta.free)
-    if fit_time_offset and TIME_OFFSET not in free:
-        free.append(TIME_OFFSET)
-    cal = calibrate_from_track(
-        track.slice(start), meta.fps, get_scene(meta.scene), camera, free, meta.known, image_size=(w, h), **fit
-    )
-    return ClipFit(clip=clip, calibration=cal, release_frame=int(start), detected=detected)
+    return track.slice(start), int(start), detected, (w, h)
 
 
-def run_session(folder: str | Path, camera: CameraSpec | SceneView | None = None, **fit) -> list[ClipFit]:
+@dataclass
+class ObjectFit:
+    """Several clips of one object fitted together (:class:`~real2sim.identify.JointProblem`):
+    one set of physics, each clip with its own start."""
+
+    name: str
+    clips: list[Clip]
+    tracks: list[Track]
+    release_frames: list[int]
+    detected: list[bool]
+    problem: JointProblem
+    result: Identification
+    posterior: Posterior
+
+    @property
+    def physics(self) -> dict[str, float]:
+        return {n: self.result.estimate[n] for n in self.problem.shared}
+
+    def clip_params(self, i: int) -> dict[str, float]:
+        """Scene parameters of clip ``i`` (shared physics + its start + known values)."""
+        p = self.problem.clip_params(self.result.estimate, i)
+        p.pop(TIME_OFFSET, None)
+        return p
+
+    def rmse_px(self, i: int) -> float:
+        sub = self.problem.problems[i]
+        p = self.problem.clip_params(self.result.estimate, i)
+        d = sub.predict(p) - sub.observed
+        d = d[np.all(np.isfinite(d), axis=1)]
+        return float(np.sqrt(np.mean(np.sum(d**2, axis=1))))
+
+    def clip_dict(self, i: int) -> dict:
+        """What goes in clip ``i``'s ``fit.json``: like :meth:`ClipFit.to_dict`, with the
+        physics (and its uncertainty) from all the object's clips."""
+        post = self.posterior
+        own = self.problem.own[i]
+        names = list(self.problem.shared) + [clip_name(n, i) for n in own]
+        return {
+            "scene": self.clips[i].meta.scene,
+            "object": self.name,
+            "joint_with": [c.path.name for c in self.clips],
+            "params": self.clip_params(i),
+            "estimate": {n: self.problem.clip_params(self.result.estimate, i)[n] for n in self.problem.problems[i].free},
+            "std_natural": {n.split("[")[0]: post.std[n] for n in names},
+            "interval_2sigma": {n.split("[")[0]: list(post.interval(n)) for n in names},
+            "unidentified": post.unidentified,
+            "rmse_px": self.rmse_px(i),
+            "frames_used": int(len(self.tracks[i].raw)),
+            "frames_tracked": int(self.tracks[i].found.sum()),
+            "release_frame": self.release_frames[i],
+            "release_detected": self.detected[i],
+            "evals": self.result.evals,
+        }
+
+
+def run_object(
+    clips: Sequence[Clip | str | Path],
+    camera: CameraSpec | SceneView,
+    *,
+    shared: Sequence[str] | None = None,
+    rest_frames: int = 10,
+    fit_time_offset: bool = True,
+    loss: str = "position",
+    evals_per_param: int = 300,
+    max_evals: int | None = None,
+    restarts: int = 1,
+    seed: int = 0,
+) -> ObjectFit:
+    """Fit several clips of one object at once: the physics is shared, each clip keeps its
+    own start (launch speed, drop height, release angle) and ``time_offset``.
+
+    ``shared`` defaults to the scene's physics parameters that every clip has free.
+    The CMA-ES budget is ``evals_per_param`` per free parameter (unless ``max_evals``
+    is given): a joint fit has many more parameters than a single clip.
+    """
+    clips = [c if isinstance(c, Clip) else Clip.open(c) for c in clips]
+    scenes = {c.meta.scene for c in clips}
+    if len(scenes) != 1:
+        raise ValueError(f"clips of one object must share a scene, got {sorted(scenes)}")
+    scene = get_scene(scenes.pop())
+    problems, tracks, starts, detected = [], [], [], []
+    for clip in clips:
+        track, start, det, size = _track_clip(clip, rest_frames)
+        free = list(clip.meta.free)
+        if fit_time_offset and TIME_OFFSET not in free:
+            free.append(TIME_OFFSET)
+        problems.append(make_problem(track, clip.meta.fps, scene, camera, free, clip.meta.known, size, loss))
+        tracks.append(track)
+        starts.append(start)
+        detected.append(det)
+    if shared is None:
+        shared = [n for n in scene.physics() if all(n in p.free for p in problems)]
+    if not shared:
+        raise ValueError("the clips have no physics parameter free in common")
+    joint = JointProblem(problems, shared)
+    result = identify(joint, max_evals=max_evals or evals_per_param * len(joint.specs), restarts=restarts, seed=seed)
+    posterior = laplace(joint, result.u)
+    name = clips[0].meta.object or clips[0].path.name
+    return ObjectFit(name, clips, tracks, starts, detected, joint, result, posterior)
+
+
+def run_session(
+    folder: str | Path, camera: CameraSpec | SceneView | None = None, *, joint: bool = False, **fit
+) -> list[ClipFit | ObjectFit]:
     """Calibrate every clip below ``folder`` and write ``fit.json`` next to each ``clip.json``.
 
     The camera defaults to the session's ``view.json`` (a saved :class:`SceneView`).
+    With ``joint=True``, clips whose ``clip.json`` names the same ``object`` (two or
+    more) are fitted together by :func:`run_object`; ``fit`` then goes to it. Other
+    clips are fitted alone by :func:`run_clip`.
     """
     folder = Path(folder)
     if camera is None:
         camera = SceneView.load(folder / "view.json")
-    results = []
-    for clip in find_clips(folder):
+    clips = find_clips(folder)
+    groups: dict[str, list[Clip]] = {}
+    if joint:
+        for c in clips:
+            if c.meta.object:
+                groups.setdefault(c.meta.object, []).append(c)
+        groups = {k: v for k, v in groups.items() if len(v) > 1}
+    grouped = {id(c) for g in groups.values() for c in g}
+    results: list[ClipFit | ObjectFit] = []
+    for clip in clips:
+        if id(clip) in grouped:
+            continue
         res = run_clip(clip, camera, **fit)
         (clip.path / "fit.json").write_text(json.dumps(res.to_dict(), indent=2) + "\n")
         results.append(res)
+    for group in groups.values():
+        obj = run_object(group, camera, **fit)
+        for i, clip in enumerate(obj.clips):
+            (clip.path / "fit.json").write_text(json.dumps(obj.clip_dict(i), indent=2) + "\n")
+        results.append(obj)
     return results

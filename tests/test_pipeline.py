@@ -86,3 +86,64 @@ def test_run_session_writes_fit_json_with_the_session_view(clip_dir):
     assert saved["params"]["friction"] == pytest.approx(0.5, rel=0.05)
     assert saved["release_frame"] == REST - 1 and saved["rmse_px"] < 1.0
     assert set(saved["interval_2sigma"]) == {"friction", "initial_velocity", TIME_OFFSET}
+
+
+def _session_view(folder):
+    from real2sim import calib
+
+    spec = get_scene("sliding_block").default_camera
+    f = 0.5 * H / np.tan(np.radians(spec.fovy) / 2)
+    ideal = calib.CameraCalibration(K=np.array([[f, 0, W / 2 - 0.5], [0, f, H / 2 - 0.5], [0, 0, 1.0]]), dist=np.zeros(4), image_size=(W, H))
+    R_wc = spec.rotation() @ np.diag([1.0, -1.0, -1.0])
+    calib._scene_view(ideal, R_wc, spec.pos, 1.0, "cam").save(folder / "view.json")
+
+
+@pytest.fixture
+def two_pushes(tmp_path):
+    """Two clips of one block (friction 0.5), pushed at 1.6 and 2.6 m/s, plus one clip of
+    another block that names no object."""
+    pytest.importorskip("cv2")
+    session = tmp_path / "s2"
+    for name, v, obj in [("slide_01", 1.6, "wood_block"), ("slide_02", 2.6, "wood_block"), ("other", 2.0, None)]:
+        _draw_clip(session / name, {"friction": 0.5 if obj else 0.25, "initial_velocity": v})
+        meta = ClipMeta(scene="sliding_block", fps=FPS, free=["friction", "initial_velocity"], object=obj)
+        meta.save(session / name / "clip.json")
+    _session_view(session)
+    return session
+
+
+def test_run_session_joint_fits_one_friction_per_object(two_pushes):
+    """Clips naming the same object share one friction; each keeps its own push.
+    A clip with no object is fitted alone."""
+    from real2sim.pipeline import ClipFit, ObjectFit, run_session
+
+    results = run_session(two_pushes, joint=True, restarts=0)
+    assert sorted(type(r).__name__ for r in results) == ["ClipFit", "ObjectFit"]
+    alone = next(r for r in results if isinstance(r, ClipFit))
+    assert alone.calibration.params["friction"] == pytest.approx(0.25, rel=0.05)
+
+    obj = next(r for r in results if isinstance(r, ObjectFit))
+    assert obj.problem.shared == ["friction"]
+    assert obj.physics["friction"] == pytest.approx(0.5, rel=0.03)
+    assert obj.clip_params(0)["initial_velocity"] == pytest.approx(1.6, rel=0.03)
+    assert obj.clip_params(1)["initial_velocity"] == pytest.approx(2.6, rel=0.03)
+    assert max(obj.rmse_px(0), obj.rmse_px(1)) < 1.0
+    assert obj.release_frames == [REST - 1, REST - 1]
+
+    a = json.loads((two_pushes / "slide_01" / "fit.json").read_text())
+    b = json.loads((two_pushes / "slide_02" / "fit.json").read_text())
+    assert a["object"] == b["object"] == "wood_block"
+    assert a["params"]["friction"] == b["params"]["friction"]  # one value for the object
+    assert a["params"]["initial_velocity"] != b["params"]["initial_velocity"]
+    assert set(a["interval_2sigma"]) == {"friction", "initial_velocity", TIME_OFFSET}
+
+
+def test_run_object_rejects_mixed_scenes(two_pushes, tmp_path):
+    from real2sim.pipeline import run_object
+
+    folder = tmp_path / "ball"
+    folder.mkdir()
+    ClipMeta(scene="bouncing_ball", fps=FPS, free=["restitution"]).save(folder / "clip.json")
+    (folder / "video.mp4").write_bytes(b"")
+    with pytest.raises(ValueError, match="share a scene"):
+        run_object([two_pushes / "slide_01", folder], get_scene("sliding_block").default_camera)

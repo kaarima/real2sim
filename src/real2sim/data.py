@@ -20,6 +20,7 @@ class ClipMeta:
     start_frame: int | None = None  # last frame before the release; None: detect it
     end_frame: int | None = None
     scale_m_per_px: float | None = None
+    object: str | None = None  # clips of the same object are fitted together (run_session(joint=True))
     notes: str = ""
 
     def validate(self) -> None:

@@ -79,6 +79,7 @@ data/real/<session>/
   "start_frame": null,
   "end_frame": null,
   "scale_m_per_px": null,
+  "object": "tennis_ball",
   "notes": "tennis ball on wooden floor"
 }
 ```
@@ -87,7 +88,9 @@ data/real/<session>/
 found automatically from the ~1 s at rest at the start of the clip, and the fit adds
 `time_offset` (where between two frames the release happened). Set it by hand only if
 detection picks the wrong frame. Leave `scale_m_per_px` empty when a checkerboard
-calibration exists.
+calibration exists. Give every clip of the same object the same `object` name: with
+`--joint` they are fitted together (one restitution for the ball, its own drop for
+each clip), which pins the physics down better than any single clip.
 
 ## From the calibration clips to the simulator's camera
 
@@ -111,7 +114,8 @@ view.save("data/real/s1/view.json")      # used by run_session
 Then fit every clip of the session (writes `fit.json` next to each `clip.json`):
 
 ```
-python experiments/fit_session.py data/real/s1
+python experiments/fit_session.py data/real/s1            # each clip alone
+python experiments/fit_session.py data/real/s1 --joint    # clips of one object together
 ```
 
 `calibrate_from_frames(frames, fps, scene, view, ...)` then maps the tracked pixels
