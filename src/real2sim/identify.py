@@ -465,23 +465,23 @@ def laplace(
     u: Sequence[float],
     noise_std: float | None = None,
     h: float = 1e-2,
-    rcond: float = 1e-8,
-    max_std: float = 0.25,
+    rcond: float = 1e-3,
 ) -> Posterior:
     """Laplace approximation for a least-squares fit: cov = sigma^2 (J^T J)^-1.
 
-    ``J`` is the Jacobian of the predicted trajectory w.r.t. the unit-box coordinates
-    (each parameter's range scaled to [0, 1]); the covariance is returned in natural
-    coordinates. sigma is the per-coordinate observation noise (estimated from the
-    residuals when not given). A direction is not identified when the data leave it
-    almost as uncertain as the prior: its standard deviation in the unit box exceeds
-    ``max_std`` (a quarter of the range by default), or its eigenvalue is below
-    ``rcond * max`` (exact symmetries). Such directions are reported in
-    ``unidentified`` and given the prior width (the full parameter range) instead of an
-    infinite variance. Judging against the noise rather than against the stiffest
-    direction matters because finite differences with the coarse step needed for
-    contact scenes turn exact symmetries into eigenvalues of ~1e-4 rather than 0, while a
-    well-measured but less sensitive parameter can have an eigenvalue that small too.
+    ``J`` is the Jacobian of the predicted trajectory w.r.t. natural coordinates and
+    sigma the per-coordinate observation noise (estimated from the residuals when not
+    given). Directions with eigenvalues below ``rcond * max`` are treated as not
+    identified: they are reported in ``unidentified`` and given the prior width
+    (the full parameter range) instead of an infinite variance. ``rcond`` is loose
+    (1e-3) because finite differences with the coarse step needed for contact scenes
+    turn exact symmetries into eigenvalues of ~1e-4 rather than 0.
+
+    Time offsets are nuisance parameters and are profiled out before that test: the
+    eigenvalues are those of the information left for the other parameters once the
+    offsets have taken what they can explain (a Schur complement). Measured in seconds,
+    an offset is so stiff that, left in, it would push a friction known to 1 % under
+    the relative cut. The offsets' own variance comes from the full joint Gaussian.
 
     Caveat: on contact-rich motions (bounces) the loss is rugged at small scales, the
     optimum sits in one of many narrow wells, and these intervals are overconfident.
@@ -490,28 +490,39 @@ def laplace(
     specs = list(problem.specs)
     # d(natural)/d(u) is a constant per parameter for both linear and log scalings
     scale = np.array([np.log(s.high / s.low) if s.log else (s.high - s.low) for s in specs])
-    J = jacobian(problem, u, h)  # d pred / d u
+    J = jacobian(problem, u, h) / scale  # d pred / d natural
     pred = problem.predict(problem.to_params(u))
     resid = (pred - problem.observed).ravel()
     resid = resid[np.isfinite(resid)]
     if noise_std is None:
         dof = max(1, resid.size - len(specs))
         noise_std = float(np.sqrt(resid @ resid / dof))
-    # Identifiability is judged in the unit box, where every parameter's prior range has
-    # length 1, and against the noise: a relative eigenvalue cut called a friction known
-    # to 1 % unidentified whenever another parameter (a release angle, a time offset)
-    # was much stiffer.
-    w, V = np.linalg.eigh(J.T @ J)
-    keep = (w > rcond * w.max()) & (noise_std**2 < max_std**2 * np.maximum(w, 1e-300))
+    F = J.T @ J
+    t = np.array([is_time_offset(s.name) for s in specs])
+    p = ~t
+    # information on the physical parameters with the offsets profiled out
+    Ftt_inv = np.linalg.pinv(F[np.ix_(t, t)]) if t.any() else np.zeros((0, 0))
+    B = -Ftt_inv @ F[np.ix_(t, p)]  # best offsets move by B dp when the others move by dp
+    Fpp = F[np.ix_(p, p)] + F[np.ix_(p, t)] @ B
+    Fpp = (Fpp + Fpp.T) / 2
+    w, V = np.linalg.eigh(Fpp)
+    keep = w > rcond * w.max()
     inv_w = np.where(keep, 1.0 / np.where(keep, w, 1.0), 0.0)
-    cov_u = noise_std**2 * (V * inv_w) @ V.T
-    # null directions: fall back to a flat prior over the parameter range (+-1 std ~ range)
+    cov_pp = noise_std**2 * (V * inv_w) @ V.T
+    # null directions: fall back to a flat prior over the parameter range
+    pspecs = [s for s, is_t in zip(specs, t) if not is_t]
+    prior_var = (scale[p] / 2) ** 2  # ~ +-1 std covers the range
     unidentified = []
     for k in np.where(~keep)[0]:
         v = V[:, k]
-        cov_u += np.outer(v, v) * 0.25
-        unidentified += [specs[i].name for i in np.where(np.abs(v) > 0.3)[0]]
-    cov = cov_u * np.outer(scale, scale)  # natural coordinates
+        cov_pp += np.outer(v, v) * float(v**2 @ prior_var)
+        unidentified += [pspecs[i].name for i in np.where(np.abs(v) > 0.3)[0]]
+    cov = np.zeros((len(specs), len(specs)))
+    cov[np.ix_(p, p)] = cov_pp
+    if t.any():
+        cov[np.ix_(t, p)] = B @ cov_pp
+        cov[np.ix_(p, t)] = cov_pp @ B.T
+        cov[np.ix_(t, t)] = noise_std**2 * Ftt_inv + B @ cov_pp @ B.T
     params = problem.to_params(u)
     return Posterior(
         mean={s.name: params[s.name] for s in specs},
