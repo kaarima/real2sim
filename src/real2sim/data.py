@@ -21,6 +21,8 @@ class ClipMeta:
     end_frame: int | None = None
     scale_m_per_px: float | None = None
     object: str | None = None  # clips of the same object are fitted together (run_session(joint=True))
+    point: list[float] | None = None  # (u, v) of the point to track in frame 0: no marker, learned tracker
+    patch: int = 48  # learned tracker's patch side, px (the object should fill a good part of it)
     notes: str = ""
 
     def validate(self) -> None:
@@ -39,6 +41,8 @@ class ClipMeta:
         if self.end_frame is not None and self.end_frame <= (self.start_frame or 0):
             raise ValueError("end_frame must be after start_frame")
         ColorSpec(**self.marker)  # raises on unknown keys
+        if self.point is not None and len(self.point) != 2:
+            raise ValueError("point must be [u, v] (pixels in the first frame)")
 
     @property
     def color(self) -> ColorSpec:

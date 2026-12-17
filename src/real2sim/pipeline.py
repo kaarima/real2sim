@@ -9,6 +9,7 @@ from typing import Mapping, Sequence
 
 import numpy as np
 
+from .appearance import track_object
 from .calib import SceneView
 from .data import Clip, find_clips
 from .identify import (
@@ -180,12 +181,16 @@ def run_clip(
 
 
 def _track_clip(clip: Clip, rest_frames: int = 10) -> tuple[Track, int, bool, tuple[int, int]]:
-    """Track a clip's marker and find its release: (track from the release on, release
+    """Track a clip's marker (or, with ``point`` in ``clip.json``, the object's look)
+    and find its release: (track from the release on, release
     frame, whether it was detected, (width, height))."""
     meta = clip.meta
     frames, _ = read_video(clip.video, max_frames=meta.end_frame)
     h, w = frames.shape[1:3]
-    track = track_marker(frames, meta.fps, color=meta.color)
+    if meta.point is None:
+        track = track_marker(frames, meta.fps, color=meta.color)
+    else:  # no marker: follow the clicked point by its learned appearance
+        track = track_object(frames, meta.fps, tuple(meta.point), size=meta.patch)
     detected = meta.start_frame is None
     start = detect_motion_start(track.raw, rest_frames=rest_frames) if detected else meta.start_frame
     return track.slice(start), int(start), detected, (w, h)
