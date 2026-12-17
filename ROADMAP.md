@@ -17,7 +17,8 @@ Work top to bottom. Each item ends with code that runs and tests that pass. CPU 
 ## M3 – Video → trajectory
 - [x] Simple colour/marker tracker (OpenCV) for controlled videos
 - [x] Camera calibration from a checkerboard / known object size
-- [ ] Learned keypoint or pose tracker option
+- [x] Learned tracker option: MOSSE correlation filter learned from the first frame (`clip.json` `point`)
+- [ ] Small or plain objects without a marker (background subtraction, a learned detector)
 - [x] Synthetic-video end-to-end test: render → track → identify → compare to ground truth
 
 ## M4 – Real videos
@@ -32,7 +33,7 @@ Work top to bottom. Each item ends with code that runs and tests that pass. CPU 
 - [x] Train a simple policy in the calibrated vs. uncalibrated sim, compare transfer (synthetic "real" world)
 - [x] Domain-randomization ranges derived from parameter uncertainty
 - [ ] Same comparison with the policy run on the real objects (needs the first real session)
-- [ ] A policy with feedback (several actions, a state), e.g. push the block twice to land on a mark
+- [x] A policy with feedback (several actions, a state): push the block onto a mark in two pushes
 
 ## M6 – Release
 - [ ] Side-by-side GIFs, benchmark table, project page

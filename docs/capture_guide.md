@@ -87,7 +87,15 @@ data/real/<session>/
 `start_frame` is the last frame before the release. Leave it `null`: the release is
 found automatically from the ~1 s at rest at the start of the clip, and the fit adds
 `time_offset` (where between two frames the release happened). Set it by hand only if
-detection picks the wrong frame. Leave `scale_m_per_px` empty when a checkerboard
+detection picks the wrong frame.
+
+No marker on the object? Add `"point": [u, v]`: the pixel (in the first frame) of the
+point the simulator tracks (the block's top-face centre, the can's axle). The clip is
+then tracked by the object's appearance (`real2sim.appearance.track_object`) instead of
+its colour. This works for a textured object that fills a good part of a 48 px patch
+(`"patch"` changes the size): a book, a printed box. It does not work for small plain
+objects against a busy background (a ball, a pendulum bob), and on a rolling object it
+follows the object, not a point on its rim. Leave `scale_m_per_px` empty when a checkerboard
 calibration exists. Give every clip of the same object the same `object` name: with
 `--joint` they are fitted together (one restitution for the ball, its own drop for
 each clip), which pins the physics down better than any single clip.

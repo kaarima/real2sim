@@ -2,6 +2,57 @@
 
 Newest entry first. Each entry: what was done, decisions, what's next.
 
+## 2026-12-17
+Done
+- M5: `real2sim.feedback`: push a block onto a mark in several pushes, looking where it
+  stopped before each one. `FeedbackController` sits on the same inverse policy learned
+  from simulated tries: split the remaining distance over the pushes left; optional
+  `adapt` (estimate the real/sim slide ratio from the pushes made, the real slide against
+  the training sim's slide for the *commanded* speed); optional `reserve` (non-final pushes
+  stop short on purpose, sized by `reserve_for(slide_spread(...))`: 2 sigma of execution
+  noise plus what the sim's worlds disagree on). A push past the mark ends the episode.
+- Experiment `docs/results/feedback_policy.md` (3 seeds × 15 marks, 0.3–1.2 m, 3 % speed
+  noise): open loop the calibrated sim misses by 4.1 cm; two pushes 2 cm; two pushes +
+  adapt + reserve 0.65 cm, 98 % within 2 cm, same as the true physics. Default sim: 34 cm
+  open loop, 25 cm with plain feedback, 2.6 cm once it adapts.
+- M3: `real2sim.appearance`: a learned tracker for objects without a coloured marker
+  (MOSSE correlation filter from scratch: closed-form training in the Fourier domain on
+  the first frame plus augmented copies, sub-pixel peak, PSR to report occlusions as lost,
+  grid search around the prediction to find the object again, online update). Gray
+  rendered sliding block: within 0.5 px of the true projection. `clip.json` takes
+  `"point": [u, v]` (and `"patch"`) to use it in `run_clip` / `run_session`.
+
+Decisions
+- Adapt compares the real slide with the simulated slide of the speed the robot *asked
+  for*: the robot never knows what its motor actually did. Comparing with the plan's own
+  target instead also blames the policy's fit error on the physics.
+- Plain feedback can't fix a biased simulator: each push still covers only what the bias
+  allows (55 % with the default friction), so it only shrinks the miss. It has to learn.
+- MOSSE over a learned keypoint network: it trains from the one frame the user clicks,
+  in milliseconds, on CPU, and is ~200 lines of NumPy. A peak counts only if its PSR is
+  at least 0.3× the recent median: during an occlusion a background patch scored ~9
+  against ~60 for the object, got accepted with a fixed threshold and was learned into
+  the filter.
+
+Findings worth a look
+- Adapting on one noisy push *adds* noise: with a calibrated sim, adapt alone is worse
+  than plain feedback (2.6 vs 2 cm). The reserve fixes it: the last push is short, so a
+  6 % error on it is small.
+- Wide domain randomization fails outright with feedback (75+ cm): its inverse policy,
+  regressed over worlds from ice to rubber, isn't even monotone in the distance.
+- The appearance tracker loses (and correctly reports lost) small plain objects on a
+  structured background: the pendulum bob starts on the horizon line and the filter
+  learns the horizon; the 12 px ball is mostly background in a 48 px patch. On the
+  rolling cylinder it follows the cylinder, 4–8 px from the rim point the sim tracks.
+
+Next
+- M4: first real session (video list in the 2026-12-14 entry); a textured book can now be
+  filmed without tape (`point` in `clip.json`).
+- M3: small or plain objects without a marker: background subtraction (tripod, static
+  scene) before the correlation filter.
+- Test suite ~85 s with OpenGL (> 1 min target): the joint-fit test (20 s) needs a
+  cheaper setup; fewer evaluations alone make it miss the friction.
+
 ## 2026-12-16
 Done
 - M4: `pipeline.run_object` fits a session's clips of one object together (one set of

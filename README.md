@@ -40,6 +40,9 @@ middle: sim with default parameters, right: sim after calibration.
 - **training a policy in it**: a policy learned in the calibrated sim pushes a block to its target within
   0.6 cm and drops a ball to a bounce height within 1.1 cm; learned in the default sim it misses by 22 cm and
   9 cm ([policy transfer report](docs/results/policy_transfer.md))
+- **with feedback**: pushing the block onto a mark in two pushes (look where it stopped, push the rest), the
+  calibrated sim lands 98 % of marks within 2 cm (0.65 cm mean, as good as the true physics). the default sim
+  needs to learn its friction error from the first push to get to 2.6 cm ([feedback report](docs/results/feedback_policy.md))
 - [synthetic end-to-end table](docs/results/synthetic_e2e.md) · [identifiability report](docs/results/identifiability.md) ·
   [optimizer comparison](docs/results/optimizers.md) · [what we learned](docs/results/README.md)
 
@@ -58,6 +61,10 @@ things worth knowing before filming anything:
 ## filming your own
 
 see the [capture guide](docs/capture_guide.md): tripod, red tape, checkerboard, three takes of each motion.
+no red tape? give the pixel of the point to track in `clip.json` (`"point": [u, v]`) and a learned
+appearance tracker (a MOSSE correlation filter, `real2sim.appearance`) follows the object instead. it needs
+an object with some texture that fills a good part of a 48 px patch (a book, a box); small plain objects
+(a ball, a pendulum bob) still need the marker.
 then `python experiments/fit_session.py data/real/<session> --joint` fits every clip (clips of the same object
 together) and writes a `fit.json` next to it.
 
@@ -77,6 +84,7 @@ python experiments/identifiability.py
 python experiments/optimizer_comparison.py
 python experiments/heldout_validation.py    # ~35 min on a laptop CPU
 python experiments/policy_transfer.py       # ~7 min
+python experiments/feedback_policy.py       # ~2 min
 ```
 
 ## status
