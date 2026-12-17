@@ -10,6 +10,7 @@ All numbers come from scripts in `experiments/` and are reproducible on a laptop
 | [calibration.md](calibration.md) | checkerboard camera calibration: how many views, and what skipping it costs |
 | [heldout.md](heldout.md) | calibrate on two clips of an object, predict a third started differently |
 | [policy_transfer.md](policy_transfer.md) | a policy trained in the default, randomized or calibrated sim, run in the "real" world |
+| [feedback_policy.md](feedback_policy.md) | two pushes with feedback: does looking where the block stopped make up for a wrong simulator? |
 
 ![identifiability](identifiability.png)
 
@@ -80,6 +81,22 @@ All numbers come from scripts in `experiments/` and are reproducible on a laptop
    different pushes. Randomizing over the calibration's posterior is as good as the point
    estimate when the posterior is sound, and worse when one clip leaves a parameter
    unidentified (the ball's air drag): the range falls back to the prior.
+
+10. **Feedback helps a wrong simulator only if it learns from what it sees.** Pushing a
+   block onto a mark in two pushes (look where it stopped, push the rest) cuts the default
+   sim's miss from 34 to 25 cm: every push still covers only ~55 % of what the sim
+   promises. Measuring that ratio on the first push and planning the second with it
+   (adapt) brings the default sim to 2.6–3.7 cm. But adapting on one noisy push also adds
+   noise: with a calibrated sim, adapt alone is *worse* than plain feedback (2.6 vs 2 cm,
+   3 % speed noise). What makes it work is a reserve: the first push stops short by 2 sigma
+   of what the sim is unsure about, so the last push is a short, precise correction.
+   Calibrated sim + feedback + adapt + reserve: 0.65 cm mean, 98 % of marks within 2 cm,
+   as good as the true physics, against 4 cm open loop. The default sim gets a reserve
+   that is too small (it believes its friction), so its first push still learns the right
+   ratio but from a noisy single push: 2.6 cm. Wide domain randomization fails outright:
+   its inverse policy, regressed over worlds from ice to rubber, is not even monotone in
+   the target distance, and no feedback rescues a policy that asks for a harder push to
+   go less far.
 
 ## Limitations
 

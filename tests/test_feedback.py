@@ -92,3 +92,13 @@ def test_slide_spread_sees_the_friction_uncertainty():
     inv = 1 / np.array([0.5, 0.55, 0.6])
     assert rel == pytest.approx(np.std(inv) / np.mean(inv), rel=0.1)
     assert reserve_for(0.0) == 0.0
+
+
+def test_adapt_compares_with_the_simulated_slide_of_the_commanded_push(policies):
+    """With its training worlds the controller predicts each push's slide by simulating
+    the commanded speed, so the measured ratio is the friction ratio itself."""
+    ctrl = FeedbackController(policies["default"], pushes=2, adapt=True, sim=[{"friction": 0.3}])
+    ep = ctrl.run(REAL, 0.8)
+    assert ctrl.predict(ep.actions[0]) == pytest.approx(PUSH_ANY.run({"friction": 0.3}, ep.actions[0]))
+    assert ep.scale[1] == pytest.approx(0.3 / 0.55, rel=0.02)
+    assert abs(ep.error) < 0.005

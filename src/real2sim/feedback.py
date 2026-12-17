@@ -68,6 +68,7 @@ class FeedbackController:
     pushes: int = 2
     adapt: bool = False
     reserve: float | None = None
+    sim: Sequence[Mapping[str, float]] | None = None  # training worlds, for adapt
     task: Task = field(default_factory=lambda: PUSH_ANY)
 
     def plan(self, remaining: float, pushes_left: int, scale: float = 1.0) -> tuple[float, float]:
@@ -85,6 +86,16 @@ class FeedbackController:
         else:
             aim = (1.0 - self.reserve) * remaining
         return aim, float(self.policy(aim / scale))
+
+    def predict(self, action: float) -> float:
+        """Slide the training simulator predicts for ``action`` (mean over ``sim``).
+
+        The robot knows the push it asked for, not what its motor did, so the real slide
+        is compared with the simulated slide of the *commanded* speed. Without ``sim``
+        the plan's own target (``aim / scale``) stands in for it, which also counts the
+        inverse policy's fit error as a physics error.
+        """
+        return float(np.mean([self.task.run(w, action) for w in self.sim]))
 
     def run(
         self,
@@ -111,9 +122,9 @@ class FeedbackController:
             ep.scale.append(scale)
             ep.positions.append(ep.positions[-1] + slide)
             if self.adapt and slide > 0:
-                # The robot knows what it asked for, not what its motor did: compare the
-                # slide with the one planned in the simulator (aim / scale).
-                log_ratios.append(float(np.log(slide / (aim / scale))))
+                predicted = self.predict(v) if self.sim else aim / scale
+                if predicted > 0:
+                    log_ratios.append(float(np.log(slide / predicted)))
         return ep
 
 
