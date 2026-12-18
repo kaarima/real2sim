@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Mapping, Sequence
 
 import numpy as np
 
 from .calib import SceneView
-from .identify import Identification, Posterior, Problem, identify, identify_curriculum, laplace
-from .scenes import CameraSpec, Scene
-from .tracking import ColorSpec, Track, track_marker
+from .data import Clip
+from .identify import TIME_OFFSET, Identification, Posterior, Problem, identify, identify_curriculum, laplace
+from .scenes import CameraSpec, Scene, get_scene
+from .tracking import ColorSpec, Track, detect_motion_start, track_marker
 
 
 @dataclass
@@ -64,6 +66,7 @@ def calibrate_from_track(
     restarts: int = 1,
     seed: int = 0,
     curriculum: Sequence[float] | None = None,
+    max_offset_frames: float = 1.0,
 ) -> Calibration:
     """Fit ``free`` parameters to an existing pixel track (see :func:`calibrate_from_frames`).
 
@@ -79,7 +82,15 @@ def calibrate_from_track(
     if image_size is None:
         raise ValueError("image_size is needed with an ideal CameraSpec")
     problem = Problem(
-        scene, observed, free=list(free), fixed=dict(fixed or {}), fps=fps, loss=loss, camera=camera, image_size=tuple(image_size)
+        scene,
+        observed,
+        free=list(free),
+        fixed=dict(fixed or {}),
+        fps=fps,
+        loss=loss,
+        camera=camera,
+        image_size=tuple(image_size),
+        max_offset_frames=max_offset_frames,
     )
     if curriculum:
         result = identify_curriculum(problem, curriculum, max_evals=max_evals, restarts=restarts, seed=seed)
@@ -87,3 +98,56 @@ def calibrate_from_track(
         result = identify(problem, max_evals=max_evals, restarts=restarts, seed=seed)
     posterior = laplace(problem, result.u)
     return Calibration(track=track, problem=problem, result=result, posterior=posterior)
+
+
+# Scenes whose loss is rugged (contacts): fit growing prefixes of the track first.
+CURRICULUM = {"bouncing_ball": (0.4, 0.7, 1.0)}
+
+
+@dataclass
+class ClipRun:
+    clip: Clip
+    start_frame: int  # first fitted frame (given, or the last frame at rest)
+    auto_start: bool  # True when start_frame was found by detect_motion_start
+    calibration: Calibration
+
+    @property
+    def params(self) -> dict[str, float]:
+        return self.calibration.params
+
+    @property
+    def time_offset(self) -> float:
+        """Sim time of the first fitted frame (0 unless the start was found automatically)."""
+        return self.calibration.result.estimate.get(TIME_OFFSET, 0.0)
+
+
+def run_clip(folder: str | Path, view: SceneView | None = None, **fit) -> ClipRun:
+    """Calibrate the scene of one recorded clip folder (``clip.json`` + ``video.mp4``).
+
+    ``view`` defaults to ``view.json`` in the clip folder or its session folder (see
+    :meth:`SceneView.save`). With ``"start_frame": null`` in ``clip.json`` the release is
+    found by :func:`detect_motion_start` and the sub-frame start is fitted as
+    ``time_offset``. ``fit`` goes to :func:`calibrate_from_track` (e.g. ``max_evals``).
+    """
+    clip = Clip.open(folder)
+    meta = clip.meta
+    if view is None:
+        path = clip.view_path()
+        if path is None:
+            raise FileNotFoundError(f"no view.json in {clip.path} or {clip.path.parent}: calibrate the camera first")
+        view = SceneView.load(path)
+    frames, fps = clip.frames()
+    track = track_marker(frames, fps, color=meta.color)
+    free = list(meta.free)
+    auto = meta.start_frame is None
+    start = 0
+    if auto:
+        start = detect_motion_start(track.raw)
+        track = track.slice(start)
+        free.append(TIME_OFFSET)
+        fit.setdefault("max_offset_frames", 2.0)
+    fit.setdefault("curriculum", CURRICULUM.get(meta.scene))
+    cal = calibrate_from_track(
+        track, fps, get_scene(meta.scene), view, free, fixed=meta.known, image_size=frames.shape[2:0:-1], **fit
+    )
+    return ClipRun(clip=clip, start_frame=(meta.start_frame or 0) + start, auto_start=auto, calibration=cal)
