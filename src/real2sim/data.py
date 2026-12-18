@@ -17,7 +17,7 @@ class ClipMeta:
     known: dict[str, float] = field(default_factory=dict)
     free: list[str] = field(default_factory=list)
     marker: dict[str, float] = field(default_factory=dict)
-    start_frame: int = 0
+    start_frame: int | None = 0  # None: find the release automatically (clip starts at rest)
     end_frame: int | None = None
     scale_m_per_px: float | None = None
     notes: str = ""
@@ -35,7 +35,7 @@ class ClipMeta:
             raise ValueError("nothing to identify: 'free' is empty")
         if self.fps <= 0:
             raise ValueError("fps must be positive")
-        if self.end_frame is not None and self.end_frame <= self.start_frame:
+        if self.end_frame is not None and self.end_frame <= (self.start_frame or 0):
             raise ValueError("end_frame must be after start_frame")
         ColorSpec(**self.marker)  # raises on unknown keys
 
@@ -73,11 +73,19 @@ class Clip:
         return cls(path=folder, meta=ClipMeta.load(folder / "clip.json"))
 
     def frames(self):
-        """RGB frames of the free motion (start_frame..end_frame) and the clip's fps."""
+        """RGB frames of the free motion (start_frame..end_frame) and the clip's fps.
+        With ``start_frame`` None the frames start at 0 (the release is found later)."""
         from .tracking import read_video
 
         frames, _ = read_video(self.video, max_frames=self.meta.end_frame)
-        return frames[self.meta.start_frame :], self.meta.fps
+        return frames[self.meta.start_frame or 0 :], self.meta.fps
+
+    def view_path(self) -> Path | None:
+        """``view.json`` of this clip, else of its session folder (shared by all clips)."""
+        for folder in (self.path, self.path.parent):
+            if (folder / "view.json").exists():
+                return folder / "view.json"
+        return None
 
 
 def find_clips(root: str | Path) -> list[Clip]:
