@@ -126,6 +126,9 @@ class Scene:
     name: str = "scene"
     params: tuple[ParamSpec, ...] = ()
     tracked: str = ""  # name of a site whose world position is tracked
+    # parameters that describe how one clip starts (launch speed, drop height, ...)
+    # rather than the object itself; they change from clip to clip, physics does not
+    initial_conditions: tuple[str, ...] = ()
     default_duration: float = 2.0
     default_camera: CameraSpec = CameraSpec()
     timestep: float = TIMESTEP
@@ -139,6 +142,10 @@ class Scene:
             if s.name == name:
                 return s
         raise KeyError(f"{self.name} has no parameter {name!r}")
+
+    def physics(self, params: Mapping[str, float]) -> dict[str, float]:
+        """``params`` without the initial conditions: what carries over to a new clip."""
+        return {k: float(v) for k, v in params.items() if k not in self.initial_conditions}
 
     def resolve(self, params: Mapping[str, float] | None) -> dict[str, float]:
         p = self.defaults()
@@ -235,6 +242,7 @@ class SlidingBlock(Scene):
     name = "sliding_block"
     tracked = "marker"
     default_duration = 1.5
+    initial_conditions = ("initial_velocity",)
     params = (
         ParamSpec("mass", 1.0, 0.1, 10.0, log=True, unit="kg"),
         ParamSpec("friction", 0.3, 0.05, 1.0, log=True),
@@ -270,6 +278,7 @@ class BouncingBall(Scene):
     # on where the impact falls between steps (restitution ripple of +-10 %). 1/2400 s
     # resolves the contact with ~17 steps and brings the ripple down to ~+-2 %.
     timestep = 1.0 / 2400.0
+    initial_conditions = ("drop_height", "lateral_velocity")
     params = (
         ParamSpec("mass", 0.1, 0.01, 1.0, log=True, unit="kg"),
         ParamSpec("restitution", 0.7, 0.05, 0.95),
@@ -357,6 +366,7 @@ class RollingCylinder(Scene):
     tracked = "marker"
     default_duration = 2.0
     radius = 0.04
+    initial_conditions = ("initial_velocity",)
     params = (
         ParamSpec("mass", 0.3, 0.05, 3.0, log=True, unit="kg"),
         ParamSpec("rolling_friction", 0.002, 1e-4, 0.02, log=True, unit="m"),
@@ -392,6 +402,7 @@ class Pendulum(Scene):
     tracked = "marker"
     default_duration = 4.0
     pivot_height = 1.0
+    initial_conditions = ("initial_angle",)
     params = (
         ParamSpec("mass", 0.5, 0.05, 5.0, log=True, unit="kg"),
         ParamSpec("length", 0.5, 0.1, 1.0, unit="m"),
