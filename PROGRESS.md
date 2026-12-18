@@ -2,6 +2,41 @@
 
 Newest entry first. Each entry: what was done, decisions, what's next.
 
+## 2026-12-18
+Done
+- Scenes say which parameters are initial conditions (launch speed, drop height, release
+  angle); `scene.physics(params)` keeps what carries over to a new clip.
+- `real2sim.heldout.forecast`: predict a new clip with frozen physics, estimating only its
+  initial conditions (and optionally its start time) from the first 25 % of the frames;
+  the error on the remaining frames is the held-out error.
+- Experiment `docs/results/heldout.md`: fit one clip, forecast two new launches. Sliding
+  block, rolling cylinder, pendulum: 0.7–1.6 px held-out with identified physics vs.
+  0.7–1.0 px with the true physics and 5–167 px with defaults. Ball: 6–15 px vs. 1–3 px.
+- `run_clip(folder)`: reads clip.json + video.mp4 + the session's view.json, tracks the
+  marker, finds the release (`"start_frame": null`), fits physics with `time_offset` free.
+  `forecast_clip(folder, physics)` does the held-out check on another take.
+  `SceneView.save/load` (view.json) and `SceneView.ideal` for synthetic clips.
+- Tests draw a red disk at simulated positions into an mp4, so the whole folder pipeline
+  is tested without OpenGL.
+
+Decisions
+- Held-out = forecast from a short prefix, not "fit everything again": on a real take the
+  launch is never measured, and refitting the physics would hide exactly the error we
+  want to see. 25 % of the clip is enough to pin the launch without a bounce or a stop.
+- Score parameters by held-out error, not by parameter error: the pendulum's dry friction
+  is ~10 % off along a sloppy direction and makes no difference to the forecasts.
+- `start_frame: null` (auto) is now the recommended setting in the capture guide; the clip
+  must begin at rest.
+
+Next
+- Joint fit of several takes for the ball (shared restitution/drag, separate launches):
+  the single-clip fit stops at ~2 px, 4x the noise, and does not transfer.
+- M4: run `run_clip` / `forecast_clip` on the first real session once recorded.
+- M3: learned keypoint tracker option (for objects without a red marker).
+
+Videos to record: unchanged (see 2026-12-14). Clips can now start with ~1 s at rest and
+keep `"start_frame": null`; the session folder needs a `view.json` from the board clips.
+
 ## 2026-12-14
 Done
 - M3: camera calibration from scratch (`real2sim.calib`): normalised DLT homographies, Zhang's

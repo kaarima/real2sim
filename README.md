@@ -34,6 +34,8 @@ middle: sim with default parameters, right: sim after calibration.
 - restitution: within ~3 % (bounces make the loss bumpy, see below)
 - skip the camera calibration and friction / pendulum length come out 2–6 % off; a ruler in the shot gets
   that down to ~0.2 %, a checkerboard to the noise level ([calibration report](docs/results/calibration.md))
+- fit one clip, predict a new launch: friction, rolling resistance and the pendulum forecast new launches as well
+  as the true physics (~1 px); bounces don't transfer yet ([held-out report](docs/results/heldout.md))
 - [synthetic end-to-end table](docs/results/synthetic_e2e.md) · [identifiability report](docs/results/identifiability.md) ·
   [optimizer comparison](docs/results/optimizers.md) · [what we learned](docs/results/README.md)
 
@@ -65,6 +67,17 @@ MUJOCO_GL=egl python experiments/render_scenes.py
 MUJOCO_GL=egl python experiments/synthetic_e2e.py
 python experiments/identifiability.py
 python experiments/optimizer_comparison.py
+python experiments/camera_calibration.py
+python experiments/heldout_validation.py
+```
+
+a recorded clip (folder layout in the capture guide) is one call:
+
+```python
+from real2sim.pipeline import forecast_clip, run_clip
+
+run = run_clip("data/real/s1/slide_01")            # track, find the release, fit
+print(forecast_clip("data/real/s1/slide_03", run.params).error_future)  # px on an unseen take
 ```
 
 ## status

@@ -8,6 +8,7 @@ All numbers come from scripts in `experiments/` and are reproducible on a laptop
 | [optimizers.md](optimizers.md) | CMA-ES vs. finite-difference Levenberg-Marquardt vs. finite-difference Adam at equal rollout budget |
 | [synthetic_e2e.md](synthetic_e2e.md) | full pipeline on rendered videos: render → colour tracking → calibration |
 | [calibration.md](calibration.md) | checkerboard camera calibration: how many views, and what skipping it costs |
+| [heldout.md](heldout.md) | do parameters fitted on one clip predict a new launch of the same object? |
 
 ![identifiability](identifiability.png)
 
@@ -55,6 +56,16 @@ All numbers come from scripts in `experiments/` and are reproducible on a laptop
    remove most of it (0.1–0.3 %); a checkerboard calibration brings it down to the noise
    level. The calibration is written from scratch (Zhang's method + Levenberg-Marquardt)
    and agrees with `cv2.calibrateCamera` to 1e-4.
+
+8. **Held-out forecasts are the real score.** Fit one clip, then predict a new launch of
+   the same object (its launch estimated from the first quarter, physics frozen). For the
+   sliding block, rolling cylinder and pendulum the identified physics predicts within
+   0.7–1.6 px, about the same as the true physics, while the default physics is 5–167 px
+   off. A parameter can be wrong and harmless: the pendulum's dry friction comes back
+   ~10 % off along a sloppy direction and the forecasts don't notice. The ball does not
+   transfer yet (6–15 px vs. 1–3 px with the true physics): its training fit stops in a
+   nearby well of the rugged bounce loss and a 1 % restitution error compounds bounce
+   after bounce.
 
 ## Limitations
 
