@@ -75,15 +75,17 @@ data/real/<session>/
   "known": {"mass": 0.057, "drop_height": 0.80},
   "free": ["restitution", "air_drag", "lateral_velocity"],
   "marker": {"hue": 0, "hue_tol": 20},
-  "start_frame": 0,
+  "start_frame": null,
   "end_frame": null,
   "scale_m_per_px": null,
   "notes": "tennis ball on wooden floor"
 }
 ```
 
-`start_frame` is the first frame of the free motion (release); frames before it are
-ignored. Leave `scale_m_per_px` empty when a checkerboard calibration exists.
+`start_frame: null` finds the release automatically: the clip must begin with the
+object at rest (~1 s), and the fraction of a frame between the last frame at rest and
+the release is fitted as `time_offset`. Set it to a frame number only if the clip
+starts mid-motion. Leave `scale_m_per_px` empty when a checkerboard calibration exists.
 
 ## From the calibration clips to the simulator's camera
 
@@ -101,10 +103,31 @@ corners = calib.detect_corners(frames[0], pattern)
 R, t, rms = cam.board_pose(calib.board_points(pattern, square), corners)
 view = calib.view_from_board(cam, R, t, calib.upright_board(top_left=(0.10, 0.25)))
 print(view.camera, view.roll)            # the camera to pass to the pipeline
+view.save("data/real/s1/view.json")     # shared by every clip of the session
 ```
 
-`calibrate_from_frames(frames, fps, scene, view, ...)` then maps the tracked pixels
-into the simulator's camera before fitting. Without a board, use
+Then each clip is one call; it reads `clip.json`, the video and the session's
+`view.json`, tracks the marker, finds the release and fits the free parameters:
+
+```python
+from real2sim.pipeline import run_clip
+
+run = run_clip("data/real/s1/slide_01")
+print(run.params, run.calibration.rmse_px, run.start_frame, run.time_offset)
+```
+
+To check the result on a take it was not fitted on (the third repetition), freeze the
+physics and forecast it from its first quarter:
+
+```python
+from real2sim.pipeline import forecast_clip
+
+fc = forecast_clip("data/real/s1/slide_03", run.params)
+print(fc.error_future)                   # px on frames nothing was fitted to
+```
+
+`calibrate_from_frames(frames, fps, scene, view, ...)` is the same without the folder
+layout: it maps the tracked pixels into the simulator's camera before fitting. Without a board, use
 `calib.view_from_ruler(p_a, p_b, (x_a, z_a), (x_b, z_b), image_size, fovy)` with the
 pixel positions of the two ruler marks and their (x, z) in the plane of motion.
 
