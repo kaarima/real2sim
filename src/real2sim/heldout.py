@@ -48,6 +48,7 @@ def forecast(
     fit_fraction: float = 0.25,
     initial: Sequence[str] | None = None,
     time_offset: bool = False,
+    max_offset_frames: float = 2.0,
     max_evals: int = 400,
     seed: int = 0,
 ) -> Forecast:
@@ -56,7 +57,7 @@ def forecast(
     ``initial`` (default: all of the scene's initial conditions) are estimated from the
     first ``fit_fraction`` of ``observed``; physics values for them are ignored. With
     ``time_offset`` the start of the clip is estimated too (clips that don't begin
-    exactly at the release). ``observed`` is (N, 3) world positions or (N, 2) pixels
+    exactly at the release), within +-``max_offset_frames``. ``observed`` is (N, 3) world positions or (N, 2) pixels
     together with ``camera``.
     """
     observed = np.asarray(observed, float)
@@ -66,9 +67,10 @@ def forecast(
     if time_offset:
         names.append(TIME_OFFSET)
     fixed = {k: float(v) for k, v in physics.items() if k not in names}
-    full = Problem(scene, observed, free=names, fixed=fixed, fps=fps, camera=camera, image_size=image_size)
+    common = dict(free=names, fixed=fixed, fps=fps, camera=camera, image_size=image_size, max_offset_frames=max_offset_frames)
+    full = Problem(scene, observed, **common)
     if names:
-        prefix = Problem(scene, observed[:m], free=names, fixed=fixed, fps=fps, camera=camera, image_size=image_size)
+        prefix = Problem(scene, observed[:m], **common)
         result = identify(prefix, max_evals=max_evals, restarts=1, seed=seed)
         params = full.to_params(result.u)
     else:

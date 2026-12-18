@@ -10,6 +10,7 @@ import numpy as np
 
 from .calib import SceneView
 from .data import Clip
+from .heldout import Forecast, forecast
 from .identify import TIME_OFFSET, Identification, Posterior, Problem, identify, identify_curriculum, laplace
 from .scenes import CameraSpec, Scene, get_scene
 from .tracking import ColorSpec, Track, detect_motion_start, track_marker
@@ -121,6 +122,29 @@ class ClipRun:
         return self.calibration.result.estimate.get(TIME_OFFSET, 0.0)
 
 
+@dataclass
+class _Prepared:
+    clip: Clip
+    view: SceneView
+    track: Track  # from the first fitted frame on
+    start: int  # first fitted frame, in frames of clip.frames()
+    image_size: tuple[int, int]
+
+
+def _prepare(folder: str | Path, view: SceneView | None) -> _Prepared:
+    """Open a clip folder, load its view, track the marker and find the release."""
+    clip = Clip.open(folder)
+    if view is None:
+        path = clip.view_path()
+        if path is None:
+            raise FileNotFoundError(f"no view.json in {clip.path} or {clip.path.parent}: calibrate the camera first")
+        view = SceneView.load(path)
+    frames, fps = clip.frames()
+    track = track_marker(frames, fps, color=clip.meta.color)
+    start = detect_motion_start(track.raw) if clip.meta.start_frame is None else 0
+    return _Prepared(clip, view, track.slice(start), start, (frames.shape[2], frames.shape[1]))
+
+
 def run_clip(folder: str | Path, view: SceneView | None = None, **fit) -> ClipRun:
     """Calibrate the scene of one recorded clip folder (``clip.json`` + ``video.mp4``).
 
@@ -129,25 +153,29 @@ def run_clip(folder: str | Path, view: SceneView | None = None, **fit) -> ClipRu
     found by :func:`detect_motion_start` and the sub-frame start is fitted as
     ``time_offset``. ``fit`` goes to :func:`calibrate_from_track` (e.g. ``max_evals``).
     """
-    clip = Clip.open(folder)
-    meta = clip.meta
-    if view is None:
-        path = clip.view_path()
-        if path is None:
-            raise FileNotFoundError(f"no view.json in {clip.path} or {clip.path.parent}: calibrate the camera first")
-        view = SceneView.load(path)
-    frames, fps = clip.frames()
-    track = track_marker(frames, fps, color=meta.color)
+    prep = _prepare(folder, view)
+    meta = prep.clip.meta
     free = list(meta.free)
     auto = meta.start_frame is None
-    start = 0
     if auto:
-        start = detect_motion_start(track.raw)
-        track = track.slice(start)
         free.append(TIME_OFFSET)
         fit.setdefault("max_offset_frames", 2.0)
     fit.setdefault("curriculum", CURRICULUM.get(meta.scene))
     cal = calibrate_from_track(
-        track, fps, get_scene(meta.scene), view, free, fixed=meta.known, image_size=frames.shape[2:0:-1], **fit
+        prep.track, meta.fps, get_scene(meta.scene), prep.view, free, fixed=meta.known, image_size=prep.image_size, **fit
     )
-    return ClipRun(clip=clip, start_frame=(meta.start_frame or 0) + start, auto_start=auto, calibration=cal)
+    return ClipRun(clip=prep.clip, start_frame=(meta.start_frame or 0) + prep.start, auto_start=auto, calibration=cal)
+
+
+def forecast_clip(folder: str | Path, physics: Mapping[str, float], view: SceneView | None = None, **kwargs) -> Forecast:
+    """Held-out check on a clip folder: predict it with frozen ``physics`` (e.g. the
+    ``params`` of a :class:`ClipRun` on another take), estimating only its initial
+    conditions, and the start time when ``start_frame`` is null, from its first
+    quarter. ``kwargs`` go to :func:`real2sim.heldout.forecast`."""
+    prep = _prepare(folder, view)
+    meta = prep.clip.meta
+    scene = get_scene(meta.scene)
+    observed = prep.view.to_sim_pixels(prep.track.raw)
+    kwargs.setdefault("time_offset", meta.start_frame is None)
+    physics = {**scene.physics(physics), **scene.physics(meta.known)}
+    return forecast(scene, physics, observed, meta.fps, camera=prep.view.camera, image_size=prep.image_size, **kwargs)

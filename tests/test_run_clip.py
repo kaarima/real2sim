@@ -6,7 +6,7 @@ import pytest
 
 from real2sim.calib import SceneView
 from real2sim.data import ClipMeta
-from real2sim.pipeline import run_clip
+from real2sim.pipeline import forecast_clip, run_clip
 from real2sim.render import project
 from real2sim.scenes import get_scene
 from real2sim.tracking import write_video
@@ -68,3 +68,24 @@ def test_auto_start_is_valid_metadata(tmp_path):
     meta = ClipMeta(scene="pendulum", fps=60, free=["length"], start_frame=None, end_frame=40)
     meta.save(tmp_path / "clip.json")
     assert ClipMeta.load(tmp_path / "clip.json").start_frame is None
+
+
+def test_forecast_clip_predicts_another_take(session):
+    root, folder = session
+    ClipMeta(
+        scene="sliding_block", fps=FPS, known={"mass": 1.0}, free=["friction", "initial_velocity"], start_frame=None
+    ).save(folder / "clip.json")
+    take2 = root / "slide_02"
+    take2.mkdir()
+    scene = get_scene("sliding_block")
+    px = _clip_frames(scene, {"friction": 0.5, "initial_velocity": 1.6}, rest_frames=15.7, n=48)
+    write_video(_disk_video(px), take2 / "video.mp4", FPS)
+    ClipMeta(scene="sliding_block", fps=FPS, known={"mass": 1.0}, free=["friction"], start_frame=None).save(
+        take2 / "clip.json"
+    )
+    fitted = run_clip(folder, max_evals=400, restarts=0).params
+    good = forecast_clip(take2, fitted, max_evals=300)
+    bad = forecast_clip(take2, {"friction": 0.25}, max_evals=300)
+    assert good.initial["initial_velocity"] == pytest.approx(1.6, rel=0.03)
+    assert good.error_future < 1.0
+    assert bad.error_future > 5 * good.error_future
