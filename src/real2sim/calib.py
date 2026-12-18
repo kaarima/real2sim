@@ -585,6 +585,38 @@ class SceneView:
         depth = -d[..., 2]
         return np.stack([K[0, 2] + K[0, 0] * d[..., 0] / depth, K[1, 2] - K[1, 1] * d[..., 1] / depth], axis=-1)
 
+    def to_dict(self) -> dict:
+        c = self.camera
+        return {
+            "camera": {"name": c.name, "pos": list(c.pos), "lookat": list(c.lookat), "fovy": c.fovy},
+            "calib": self.calib.to_dict(),
+            "R_wc": np.asarray(self.R_wc).tolist(),
+        }
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "SceneView":
+        c = d["camera"]
+        camera = CameraSpec(name=c["name"], pos=tuple(c["pos"]), lookat=tuple(c["lookat"]), fovy=float(c["fovy"]))
+        return cls(camera=camera, calib=CameraCalibration.from_dict(d["calib"]), R_wc=np.asarray(d["R_wc"], float))
+
+    def save(self, path) -> None:
+        """Write the view (e.g. ``view.json`` next to a session's clips)."""
+        Path(path).write_text(json.dumps(self.to_dict(), indent=2) + "\n")
+
+    @classmethod
+    def load(cls, path) -> "SceneView":
+        return cls.from_dict(json.loads(Path(path).read_text()))
+
+    @classmethod
+    def ideal(cls, camera: CameraSpec, image_size: tuple[int, int]) -> "SceneView":
+        """The view of a camera that *is* the simulator's camera (no lens, no roll):
+        pixels map to themselves. Useful for synthetic clips."""
+        w, h = image_size
+        K = render_intrinsics(camera, w, h)
+        K[:2, 2] -= 0.5  # calibration pixels have their centres at integers
+        calib = CameraCalibration(K=K, dist=np.zeros(4), image_size=(int(w), int(h)))
+        return cls(camera=camera, calib=calib, R_wc=camera.rotation() @ _CV_TO_MJ)
+
     def to_video_pixels(self, pixels) -> np.ndarray:
         """Inverse of :meth:`to_sim_pixels` (e.g. to draw a simulated track on the video)."""
         p = np.asarray(pixels, float)

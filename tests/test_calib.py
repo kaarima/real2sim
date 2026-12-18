@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 
 from real2sim import calib
+from real2sim.scenes import CameraSpec
 
 K_TRUE = np.array([[820.0, 0.0, 331.0], [0.0, 815.0, 236.0], [0.0, 0.0, 1.0]])
 SIZE = (640, 480)
@@ -236,3 +237,22 @@ def test_view_from_ruler_on_a_fronto_parallel_rolled_camera():
     X = np.array([[0.3, 0.0, 0.9], [0.7, 0.0, 0.1]])
     sim = view.to_sim_pixels(_video_pixels(R_wc, spec.pos, real.K, real.dist, X))
     assert sim == pytest.approx(project(view.camera, X, *SIZE), abs=1e-6)
+
+
+def test_scene_view_save_load_roundtrip(tmp_path):
+    spec = CameraSpec(pos=(0.5, -1.8, 0.5), lookat=(0.6, 0.0, 0.2), fovy=50.0)
+    phone = calib.CameraCalibration(K=K_TRUE, dist=DIST_TRUE, image_size=SIZE)
+    view = calib.SceneView(camera=spec, calib=phone, R_wc=_rolled_camera(spec, 2.0))
+    view.save(tmp_path / "view.json")
+    back = calib.SceneView.load(tmp_path / "view.json")
+    px = np.array([[100.0, 80.0], [320.0, 240.0], [600.0, 400.0]])
+    assert back.camera == spec
+    np.testing.assert_allclose(back.to_sim_pixels(px), view.to_sim_pixels(px), atol=1e-9)
+
+
+def test_ideal_view_maps_pixels_to_themselves():
+    spec = CameraSpec()
+    view = calib.SceneView.ideal(spec, (320, 240))
+    px = np.array([[0.5, 0.5], [160.0, 120.0], [319.5, 239.5]])
+    np.testing.assert_allclose(view.to_sim_pixels(px), px, atol=1e-9)
+    assert abs(view.roll) < 1e-9
