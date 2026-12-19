@@ -157,12 +157,11 @@ def identify_joint(
     """
     ns = len(problem.shared)
     singles = []
+    used = 0
     for k, p in enumerate(problem.clips):
-        fit = identify_curriculum(
-            p, curriculum or (1.0,), max_evals=single_evals, restarts=1, seed=seed + 101 * k
-        )
+        fit = identify_curriculum(p, curriculum or (1.0,), max_evals=single_evals, restarts=1, seed=seed + 101 * k)
         singles.append(fit.u)
-    used = sum(p.n_evals for p in problem.clips)
+        used += fit.evals
 
     local_us = [u[ns:] for u in singles]
     starts = {}
@@ -193,6 +192,8 @@ def identify_joint(
         x = res.x
     f = problem(x)
     used += 1
+    if best_f < f:  # CMA-ES never evaluates its start; a short run can end above it
+        x, f = best_u, best_f
     if polish:
         lm = levenberg_marquardt(problem.residuals, x, max_evals=20 * (problem.size + 1))
         used += lm.evals
