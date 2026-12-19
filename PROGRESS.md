@@ -2,6 +2,47 @@
 
 Newest entry first. Each entry: what was done, decisions, what's next.
 
+## 2026-12-19
+Done
+- Found why the bouncing ball didn't transfer: the simulator, not the optimizer. At one
+  step per 1/2400 s the effective restitution was a 2.2 % sawtooth in the impact phase, so
+  the loss had narrow wells every ~0.002 of restitution. `Scene._step` hook; the ball splits
+  steps near or in contact into `contact_substeps = 16` (flight keeps 1/2400 s, rollouts ~2x
+  slower). Sawtooth 0.15 %. Test tightened from 5 % to 0.4 % peak to peak.
+- Held-out experiment rerun: ball now fits at 0.47 px (noise) and forecasts new drops with
+  0.9–1.0 px vs. 0.9 px with the true physics (was 6–15 px). Restitution within ~0.1 %.
+- `real2sim.joint`: `JointProblem` (one `Problem` per clip, vector `[shared | locals of
+  each clip]`, frame-weighted loss, stacked residuals) and `identify_joint` (each clip alone,
+  best clip's physics as start, CMA-ES with curriculum, LM polish, never worse than the start).
+- `pipeline.run_takes(folders)`: several recorded takes of one object, shared physics, own
+  launch and time offset per take; `.physics` goes into `forecast_clip`.
+- Experiment `docs/results/joint_fit.md`: one vs. two clips. Pendulum: dry friction 19.6 % ->
+  3.9 % off, damping 0.59 % -> 0.14 %; held-out barely moves. Ball: no gain, already at noise.
+- Capture guide and README: fitting two takes, keeping the third for the check.
+
+Decisions
+- Fix the ball's contact in the simulator instead of making the optimizer cleverer: no
+  optimizer can find a 0.1 % optimum in a loss that jumps 2 % between neighbours.
+- Sub-step only near contact (gap < 2 |vz| dt or a contact active): the impact gets the step
+  of a global 1/38400 s run, at ~1/8 of its cost (0.03 s per 2 s rollout vs. ~0.24 s
+  estimated). The restitution table is built at the fine step.
+- Joint fit starts from the single fits rather than from scratch: CMA-ES on 6–8 dimensions
+  with rugged contacts needs a good start; each single fit gives a clip its launch.
+- Still known: the effective per-bounce restitution depends smoothly on impact speed
+  (0.81 at 2 m/s, 0.79 at 5 m/s for nominal 0.8): a property of MuJoCo's soft contact,
+  smooth, so it fits; a real ball's e(v) may differ.
+- Not regenerated: identifiability, optimizer and synthetic end-to-end reports still show
+  the ball before the sub-step fix.
+
+Next
+- M4: record the first real session and run `run_clip` / `run_takes` / `forecast_clip` on it.
+- M3: tracker for objects without a red marker.
+- M5: policy trained in the calibrated vs. default sim, compare transfer.
+- Regenerate the older reports with the sub-stepped ball.
+
+Videos to record: unchanged (see 2026-12-14). For `run_takes`, vary the launch between the
+three takes of each motion (drop height, push speed, release angle).
+
 ## 2026-12-18
 Done
 - Scenes say which parameters are initial conditions (launch speed, drop height, release

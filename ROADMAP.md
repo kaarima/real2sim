@@ -24,8 +24,8 @@ Work top to bottom. Each item ends with code that runs and tests that pass. CPU 
 - [x] Data format + capture guide for phone videos
 - [ ] Real experiments: sliding, falling, rolling objects; a robot arm
 - [ ] Held-out validation (predict a new motion with identified params): synthetic done
-  (`real2sim.heldout`, `forecast_clip`), real clips pending
-- [ ] Joint fit of several takes (shared physics, per-take launch) for contact scenes
+  (`real2sim.heldout`, `forecast_clip`, all four motion scenes ~1 px), real clips pending
+- [x] Joint fit of several takes (shared physics, per-take launch): `real2sim.joint`, `run_takes`
 
 ## M5 – Robot learning use
 - [ ] Train a simple policy in the calibrated vs. uncalibrated sim, compare transfer

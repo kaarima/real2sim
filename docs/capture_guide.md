@@ -126,6 +126,22 @@ fc = forecast_clip("data/real/s1/slide_03", run.params)
 print(fc.error_future)                   # px on frames nothing was fitted to
 ```
 
+With three takes of the same motion, fit two of them together and keep the third for
+the check. Shared physics, one launch (and start time) per take: two launches break
+trade-offs that one take cannot, e.g. a pendulum's viscous damping vs. its dry friction.
+Every take's `clip.json` must free the same physics; launches may differ.
+
+```python
+from real2sim.pipeline import forecast_clip, run_takes
+
+takes = run_takes(["data/real/s1/drop_01", "data/real/s1/drop_02"])
+print(takes.physics, takes.launches, takes.rmse_px)
+print(forecast_clip("data/real/s1/drop_03", takes.physics).error_future)
+```
+
+Vary the launch between takes (another drop height, push speed or release angle): two
+takes of the same launch add little.
+
 `calibrate_from_frames(frames, fps, scene, view, ...)` is the same without the folder
 layout: it maps the tracked pixels into the simulator's camera before fitting. Without a board, use
 `calib.view_from_ruler(p_a, p_b, (x_a, z_a), (x_b, z_b), image_size, fovy)` with the

@@ -9,6 +9,7 @@ All numbers come from scripts in `experiments/` and are reproducible on a laptop
 | [synthetic_e2e.md](synthetic_e2e.md) | full pipeline on rendered videos: render → colour tracking → calibration |
 | [calibration.md](calibration.md) | checkerboard camera calibration: how many views, and what skipping it costs |
 | [heldout.md](heldout.md) | do parameters fitted on one clip predict a new launch of the same object? |
+| [joint_fit.md](joint_fit.md) | what does fitting two takes together (shared physics, a launch each) buy over one take? |
 
 ![identifiability](identifiability.png)
 
@@ -62,16 +63,33 @@ All numbers come from scripts in `experiments/` and are reproducible on a laptop
    sliding block, rolling cylinder and pendulum the identified physics predicts within
    0.7–1.6 px, about the same as the true physics, while the default physics is 5–167 px
    off. A parameter can be wrong and harmless: the pendulum's dry friction comes back
-   ~10 % off along a sloppy direction and the forecasts don't notice. The ball does not
-   transfer yet (6–15 px vs. 1–3 px with the true physics): its training fit stops in a
-   nearby well of the rugged bounce loss and a 1 % restitution error compounds bounce
-   after bounce.
+   ~10 % off along a sloppy direction and the forecasts don't notice. The ball now
+   transfers too (0.9–1.0 px vs. 0.9 px with the true physics), after finding 9.
+
+9. **Check the simulator before blaming the optimizer.** At 1/2400 s the ball's effective
+   restitution was still a sawtooth in the impact phase: rising linearly while the first
+   contact step moved later inside a step, then dropping by 2.2 % when the impact crossed
+   into the previous step. Changing restitution by 0.05 % or the drop height by a mm could
+   cross a step, so the loss had wells every ~0.002 of restitution, and CMA-ES stopped ~1 %
+   off with a 4x-noise fit that did not transfer (6–15 px held-out). Splitting only the
+   steps near or in contact into 16 (`BouncingBall.contact_substeps`; flight keeps the coarse
+   step, rollouts ~2x slower) shrank the sawtooth to 0.15 %; one clip then fits at the noise
+   level with restitution within ~0.1 %. In one try before the fix, a joint fit of two
+   clips landed in another wrong well (restitution 0.818): the loss had to become smooth first.
+   Reports made before this fix (identifiability, optimizers, synthetic end-to-end) still
+   show the older ball numbers.
+
+10. **A second take pins sloppy directions.** Fitting two release angles of the pendulum
+   together cuts the dry-friction error from ~20 % to ~4 % and the damping error 4x: their
+   share of the energy loss depends on amplitude, so only the true pair explains both.
+   Held-out error barely changes, because forecasts don't depend on that direction.
 
 ## Limitations
 
 - The Laplace intervals model random tracking noise only. Systematic errors (marker shading,
   lens distortion, wrong camera pose) bias the estimate without widening the interval, and on
-  bounces the rugged loss makes the intervals overconfident.
+  bounces the rugged loss made the intervals overconfident (not rechecked since the ball is
+  sub-stepped).
 - Camera calibration is tested on rendered checkerboards only (exact lens model, no motion
   blur, perfectly flat board). Real phones also have rolling shutter and video
   stabilisation, which the model does not cover; turn stabilisation off when filming.

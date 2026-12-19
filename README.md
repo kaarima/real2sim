@@ -31,11 +31,14 @@ middle: sim with default parameters, right: sim after calibration.
 ![arm](docs/media/e2e_two_link_arm.gif)
 
 - friction, rolling resistance, pendulum length/damping: recovered within 0.1–0.4 % from a 320×240 video
-- restitution: within ~3 % (bounces make the loss bumpy, see below)
+- restitution: ~3 % in the end-to-end table, which predates the sub-stepped ball; on the 640×480 held-out
+  clips it now comes back within ~0.1 % (see below)
 - skip the camera calibration and friction / pendulum length come out 2–6 % off; a ruler in the shot gets
   that down to ~0.2 %, a checkerboard to the noise level ([calibration report](docs/results/calibration.md))
-- fit one clip, predict a new launch: friction, rolling resistance and the pendulum forecast new launches as well
-  as the true physics (~1 px); bounces don't transfer yet ([held-out report](docs/results/heldout.md))
+- fit one clip, predict a new launch: friction, rolling resistance, the pendulum and the ball forecast new
+  launches about as well as the true physics (~1 px) ([held-out report](docs/results/heldout.md))
+- fit two takes together (shared physics, a launch each): pins combinations one take can only trade off
+  ([joint fit report](docs/results/joint_fit.md))
 - [synthetic end-to-end table](docs/results/synthetic_e2e.md) · [identifiability report](docs/results/identifiability.md) ·
   [optimizer comparison](docs/results/optimizers.md) · [what we learned](docs/results/README.md)
 
@@ -45,7 +48,9 @@ things worth knowing before filming anything:
   motion is *exactly* the same. the sloppiness analysis finds this automatically. weigh one object and the
   problem goes away.
 - **bounces are nasty to fit.** a tiny change in bounciness moves the third bounce by a whole frame, so the loss has
-  many narrow valleys. fitting the first bounce first (a horizon curriculum) helps.
+  many narrow valleys. fitting the first bounce first (a horizon curriculum) helps. and check the simulator
+  first: with one physics step per 1/2400 s, the bounce jumped by 2 % whenever an impact crossed a step, which
+  made those valleys. smaller steps only around the impact fixed it.
 - **gradients are fast but fragile.** Levenberg-Marquardt needs ~10× fewer simulations than CMA-ES on smooth
   motions and gets stuck on contact-rich or sloppy ones. CMA-ES is the default.
 
@@ -69,15 +74,18 @@ python experiments/identifiability.py
 python experiments/optimizer_comparison.py
 python experiments/camera_calibration.py
 python experiments/heldout_validation.py
+python experiments/joint_fit.py
 ```
 
 a recorded clip (folder layout in the capture guide) is one call:
 
 ```python
-from real2sim.pipeline import forecast_clip, run_clip
+from real2sim.pipeline import forecast_clip, run_clip, run_takes
 
 run = run_clip("data/real/s1/slide_01")            # track, find the release, fit
 print(forecast_clip("data/real/s1/slide_03", run.params).error_future)  # px on an unseen take
+
+takes = run_takes(["data/real/s1/slide_01", "data/real/s1/slide_02"])  # two takes, shared physics
 ```
 
 ## status
