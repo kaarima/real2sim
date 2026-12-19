@@ -161,12 +161,13 @@ def main() -> None:
         "  back ~10 % off, yet the forecasts match the true physics: it trades off against viscous",
         "  damping along a sloppy direction, and new release angles don't break that trade-off",
         "  over a 4 s swing. Parameter error alone is not the right score; held-out error is.",
-        f"- **Bounces don't transfer yet.** The ball's training fit stays at ~{np.median([r['train_rmse'] for r in runs['bouncing_ball']]):.0f} px",
-        "  (4x the noise: the rugged contact loss stops CMA-ES in a nearby well), restitution",
-        "  is ~1 % off and the error compounds bounce after bounce: "
-        f"{min(e['identified'] for e in ball):.0f}–{max(e['identified'] for e in ball):.0f} px held-out vs. "
-        f"{min(e['true'] for e in ball):.0f}–{max(e['true'] for e in ball):.0f} px with the true physics.",
-        "  Fitting two clips jointly (shared physics, separate launches) is the next thing to try.",
+        f"- **Bounces transfer too, once the simulator is smooth.** The ball fits to "
+        f"{np.median([r['train_rmse'] for r in runs['bouncing_ball']]):.2f} px (the noise level)",
+        f"  and forecasts new drops with {min(e['identified'] for e in ball):.2f}–{max(e['identified'] for e in ball):.2f} px vs. "
+        f"{min(e['true'] for e in ball):.2f}–{max(e['true'] for e in ball):.2f} px with the true physics.",
+        "  Before 2026-12-19 it stopped at ~2 px and forecast with 6–15 px: one physics step per",
+        "  1/2400 s made the bounce a 2 % sawtooth in the impact timing, so the loss had narrow",
+        "  wells. Contact sub-steps fixed it (see `joint_fit.md` for one clip vs. two).",
         "- **Training-fit error is not a forecast error**: it is measured on frames the",
         "  optimiser saw. Only the held-out column says whether the parameters are right.",
         "",

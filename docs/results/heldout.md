@@ -16,15 +16,15 @@ Numbers are medians over 3 seeds.
 | rolling_cylinder | 0.48 | initial_velocity 1.6 | 1.11 | 104.8 | 0.99 |
 | pendulum | 0.50 | initial_angle 0.5 | 0.72 | 34.1 | 0.72 |
 | pendulum | 0.50 | initial_angle 2 | 0.76 | 167.2 | 0.72 |
-| bouncing_ball | 1.99 | drop_height 0.5, lateral_velocity 0.2 | 5.77 | 12.4 | 1.07 |
-| bouncing_ball | 1.99 | drop_height 1, lateral_velocity 0.5 | 15.19 | 29.9 | 3.29 |
+| bouncing_ball | 0.47 | drop_height 0.5, lateral_velocity 0.2 | 0.88 | 14.2 | 0.89 |
+| bouncing_ball | 0.47 | drop_height 1, lateral_velocity 0.5 | 0.98 | 29.6 | 0.95 |
 
 Identified physics (seed 0) vs. truth:
 
 - **sliding_block**: friction 0.4974 (true 0.5, 0.5 %)
 - **rolling_cylinder**: rolling_friction 0.005005 (true 0.005, 0.1 %)
 - **pendulum**: length 0.4501 (true 0.45, 0.0 %), damping 0.1006 (true 0.1, 0.6 %), frictionloss 0.004452 (true 0.005, 11.0 %)
-- **bouncing_ball**: restitution 0.7923 (true 0.8, 1.0 %), air_drag 0.04385 (true 0.05, 12.3 %)
+- **bouncing_ball**: restitution 0.7999 (true 0.8, 0.0 %), air_drag 0.0495 (true 0.05, 1.0 %)
 
 ## Reading it
 
@@ -38,10 +38,11 @@ Identified physics (seed 0) vs. truth:
   back ~10 % off, yet the forecasts match the true physics: it trades off against viscous
   damping along a sloppy direction, and new release angles don't break that trade-off
   over a 4 s swing. Parameter error alone is not the right score; held-out error is.
-- **Bounces don't transfer yet.** The ball's training fit stays at ~2 px
-  (4x the noise: the rugged contact loss stops CMA-ES in a nearby well), restitution
-  is ~1 % off and the error compounds bounce after bounce: 6–15 px held-out vs. 1–3 px with the true physics.
-  Fitting two clips jointly (shared physics, separate launches) is the next thing to try.
+- **Bounces transfer too, once the simulator is smooth.** The ball fits to 0.47 px (the noise level)
+  and forecasts new drops with 0.88–0.98 px vs. 0.89–0.95 px with the true physics.
+  Before 2026-12-19 it stopped at ~2 px and forecast with 6–15 px: one physics step per
+  1/2400 s made the bounce a 2 % sawtooth in the impact timing, so the loss had narrow
+  wells. Contact sub-steps fixed it (see `joint_fit.md` for one clip vs. two).
 - **Training-fit error is not a forecast error**: it is measured on frames the
   optimiser saw. Only the held-out column says whether the parameters are right.
 
