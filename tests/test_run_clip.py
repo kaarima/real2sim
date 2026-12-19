@@ -6,7 +6,7 @@ import pytest
 
 from real2sim.calib import SceneView
 from real2sim.data import ClipMeta
-from real2sim.pipeline import forecast_clip, run_clip
+from real2sim.pipeline import forecast_clip, run_clip, run_takes
 from real2sim.render import project
 from real2sim.scenes import get_scene
 from real2sim.tracking import write_video
@@ -89,3 +89,35 @@ def test_forecast_clip_predicts_another_take(session):
     assert good.initial["initial_velocity"] == pytest.approx(1.6, rel=0.03)
     assert good.error_future < 1.0
     assert bad.error_future > 5 * good.error_future
+
+
+def _take(root, name, speed, rest_frames, free=("friction", "initial_velocity"), scene_name="sliding_block"):
+    scene = get_scene("sliding_block")
+    folder = root / name
+    folder.mkdir()
+    px = _clip_frames(scene, {"friction": 0.5, "initial_velocity": speed}, rest_frames=rest_frames, n=48)
+    write_video(_disk_video(px), folder / "video.mp4", FPS)
+    ClipMeta(scene=scene_name, fps=FPS, known={"mass": 1.0}, free=list(free), start_frame=None).save(folder / "clip.json")
+    return folder
+
+
+def test_run_takes_fits_shared_friction_and_a_launch_per_take(session):
+    root, _ = session
+    a = _take(root, "take_a", 2.4, rest_frames=12.4)
+    b = _take(root, "take_b", 1.6, rest_frames=15.7)
+    run = run_takes([a, b], single_evals=300, joint_evals=300)
+    assert run.start_frames == [12, 15]
+    assert run.physics["friction"] == pytest.approx(0.5, rel=0.03)
+    assert [t["initial_velocity"] for t in run.launches] == pytest.approx([2.4, 1.6], rel=0.03)
+    assert run.launches[1]["time_offset"] == pytest.approx(-0.7 / FPS, abs=0.15 / FPS)
+    assert max(run.rmse_px) < 1.0
+
+
+def test_run_takes_rejects_mismatched_takes(session):
+    root, folder = session
+    a = _take(root, "take_a", 2.4, rest_frames=12.4)
+    with pytest.raises(ValueError, match="at least two"):
+        run_takes([a])
+    b = _take(root, "take_b", 1.6, rest_frames=15.7, free=("initial_velocity",))
+    with pytest.raises(ValueError, match="same physics"):
+        run_takes([a, b])

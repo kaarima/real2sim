@@ -12,6 +12,7 @@ from .calib import SceneView
 from .data import Clip
 from .heldout import Forecast, forecast
 from .identify import TIME_OFFSET, Identification, Posterior, Problem, identify, identify_curriculum, laplace
+from .joint import JointIdentification, JointProblem, identify_joint
 from .scenes import CameraSpec, Scene, get_scene
 from .tracking import ColorSpec, Track, detect_motion_start, track_marker
 
@@ -179,3 +180,77 @@ def forecast_clip(folder: str | Path, physics: Mapping[str, float], view: SceneV
     kwargs.setdefault("time_offset", meta.start_frame is None)
     physics = {**scene.physics(physics), **scene.physics(meta.known)}
     return forecast(scene, physics, observed, meta.fps, camera=prep.view.camera, image_size=prep.image_size, **kwargs)
+
+
+@dataclass
+class TakesRun:
+    """Several takes of one object fitted together (see :func:`run_takes`)."""
+
+    clips: list[Clip]
+    start_frames: list[int]
+    problem: JointProblem
+    result: JointIdentification
+
+    @property
+    def physics(self) -> dict[str, float]:
+        """Shared physics, ready for :func:`forecast_clip` on another take."""
+        return self.result.physics
+
+    @property
+    def launches(self) -> list[dict[str, float]]:
+        """Per take: its initial conditions (and ``time_offset`` when fitted)."""
+        return [{k: p[k] for k in loc} for p, loc in zip(self.result.clips, self.problem.local)]
+
+    @property
+    def rmse_px(self) -> list[float]:
+        return [float(np.sqrt(f / 2)) for f in self.result.clip_losses]
+
+
+def run_takes(folders: Sequence[str | Path], view: SceneView | None = None, **fit) -> TakesRun:
+    """Fit several takes of the same object together: shared physics, one launch per take.
+
+    Every ``clip.json`` must name the same scene and the same free physics parameters
+    (free initial conditions may differ). Physics values in ``known`` must agree
+    between takes; initial conditions in ``known`` (e.g. a measured drop height) are
+    used per take. Takes with ``"start_frame": null`` get their own ``time_offset``.
+    ``fit`` goes to :func:`real2sim.joint.identify_joint`.
+    """
+    if len(folders) < 2:
+        raise ValueError("run_takes needs at least two takes; use run_clip for one")
+    preps = [_prepare(f, view) for f in folders]
+    metas = [p.clip.meta for p in preps]
+    scene_name = metas[0].scene
+    if any(m.scene != scene_name for m in metas):
+        raise ValueError(f"takes show different scenes: {sorted({m.scene for m in metas})}")
+    scene = get_scene(scene_name)
+    initial = set(scene.initial_conditions)
+    shared = [n for n in metas[0].free if n not in initial]
+    known_physics = scene.physics(metas[0].known)
+    for m in metas[1:]:
+        if [n for n in m.free if n not in initial] != shared:
+            raise ValueError(f"every take must free the same physics: {shared} vs {m.free}")
+        if scene.physics(m.known) != known_physics:
+            raise ValueError("known physics values differ between takes")
+    clips = []
+    for prep in preps:
+        meta = prep.clip.meta
+        local = [n for n in meta.free if n in initial]
+        if meta.start_frame is None:
+            local.append(TIME_OFFSET)
+        clips.append(
+            Problem(
+                scene,
+                prep.view.to_sim_pixels(prep.track.raw),
+                free=shared + local,
+                fixed=dict(meta.known),
+                fps=meta.fps,
+                camera=prep.view.camera,
+                image_size=prep.view.image_size,
+                max_offset_frames=2.0,
+            )
+        )
+    problem = JointProblem(clips, shared)
+    fit.setdefault("curriculum", CURRICULUM.get(scene_name))
+    result = identify_joint(problem, **fit)
+    starts = [(m.start_frame or 0) + p.start for m, p in zip(metas, preps)]
+    return TakesRun(clips=[p.clip for p in preps], start_frames=starts, problem=problem, result=result)
