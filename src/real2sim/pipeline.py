@@ -12,7 +12,7 @@ import numpy as np
 from .appearance import track_object
 from .background import track_moving
 from .calib import SceneView
-from .data import Clip, find_clips
+from .data import Clip, ClipMeta, find_clips
 from .identify import (
     TIME_OFFSET,
     Identification,
@@ -181,6 +181,17 @@ def run_clip(
     return ClipFit(clip=clip, calibration=cal, release_frame=int(start), detected=detected)
 
 
+def track_frames(frames: np.ndarray, meta: ClipMeta) -> Track:
+    """Track a clip's object with the tracker its ``clip.json`` asks for."""
+    if meta.tracker_name == "marker":
+        return track_marker(frames, meta.fps, color=meta.color)
+    if meta.tracker_name == "appearance":  # no marker: follow the clicked point by its look
+        return track_object(frames, meta.fps, tuple(meta.point), size=meta.patch)
+    # no marker, small or plain object, phone on a tripod: subtract the empty scene
+    start = tuple(meta.point) if meta.point is not None else None
+    return track_moving(frames, meta.fps, start, keep_offset=start is not None)
+
+
 def _track_clip(clip: Clip, rest_frames: int = 10) -> tuple[Track, int, bool, tuple[int, int]]:
     """Track a clip's object with the tracker ``clip.json`` asks for (the marker by
     default, its look when ``point`` is given, or the background subtraction) and find
@@ -189,13 +200,7 @@ def _track_clip(clip: Clip, rest_frames: int = 10) -> tuple[Track, int, bool, tu
     meta = clip.meta
     frames, _ = read_video(clip.video, max_frames=meta.end_frame)
     h, w = frames.shape[1:3]
-    if meta.tracker_name == "marker":
-        track = track_marker(frames, meta.fps, color=meta.color)
-    elif meta.tracker_name == "appearance":  # no marker: follow the clicked point by its look
-        track = track_object(frames, meta.fps, tuple(meta.point), size=meta.patch)
-    else:  # no marker, small or plain object, phone on a tripod: subtract the empty scene
-        start = tuple(meta.point) if meta.point is not None else None
-        track = track_moving(frames, meta.fps, start, keep_offset=start is not None)
+    track = track_frames(frames, meta)
     detected = meta.start_frame is None
     start = detect_motion_start(track.raw, rest_frames=rest_frames) if detected else meta.start_frame
     return track.slice(start), int(start), detected, (w, h)
