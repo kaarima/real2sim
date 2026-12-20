@@ -1,16 +1,17 @@
 # Capture guide: phone videos for real2sim
 
-The goal is a video from which a colour tracker can follow one marker and a known
-camera geometry turns pixels into metres. A few minutes of care at capture time
-saves hours of fiddling later.
+The goal is a video from which a tracker can follow one object and a known camera
+geometry turns pixels into metres. A few minutes of care at capture time saves hours
+of fiddling later.
 
 ## Equipment
 
 - A phone that can record **60 fps** (120/240 fps slow-motion is even better for
   bounces). Lock exposure/focus (long-press on the subject in most camera apps).
 - A **tripod or a stack of books**. The phone must not move during a clip.
-- **Red marker**: a 1–2 cm dot of matte red tape or paper (glossy tape reflects the
-  light and turns white). Nothing else red in view (sweaters, cables, logos).
+- **Red marker** (optional, see *Which tracker* below): a 1–2 cm dot of matte red tape
+  or paper (glossy tape reflects the light and turns white). Nothing else red in view
+  (sweaters, cables, logos).
 - A **ruler or tape measure**, a kitchen scale, and a printed **checkerboard**
   (e.g. 9×6 inner corners, 25 mm squares, printed at 100 % scale, glued to cardboard).
 - Plain, well-lit background; daylight or several lamps (avoid flicker from cheap LEDs
@@ -50,6 +51,46 @@ held out for validation).
 | `pendulum_*` | A weight (keys, bottle) on a string from a fixed hook, released from ~45°, recorded for ≥ 10 s. Marker on the weight. | string length (pivot → centre of weight), mass |
 | `arm_*` | (optional) Any robot arm or a 2-link Lego/cardboard arm moving in a vertical plane; marker on the end effector. | link lengths, commanded trajectory if any |
 
+## Which tracker
+
+Set `"tracker"` in `clip.json`. Leaving it out picks `marker`, or `appearance` when a
+`point` is given.
+
+| tracker | use it for | needs |
+|---|---|---|
+| `marker` | anything you can stick red tape on | the red dot visible in every frame, nothing else red |
+| `background` | a ball, a pendulum bob, any small or plain object, no tape | the phone on a tripod, nothing else moving after the release |
+| `appearance` | a textured box or book (`"point"` required) | texture that fills a good part of a 48 px patch |
+
+`background` subtracts the empty scene: it learns the scene from the clip itself (no
+separate empty shot is needed), ignores shadows and thin strings, and copes with the
+object resting at the start and at the end. What it needs from you:
+
+- **Tripod, locked exposure and focus.** Every pixel that changes looks like the object.
+- **Nobody moves in view after the release**: hands out of the picture, no people
+  walking behind. Your hand at the release is fine, it is gone a frame later.
+- **An object whose colour differs from what is behind it**: a yellow tennis ball on a
+  grey floor is ideal. A white ball on a light grey floor loses its shaded underside
+  and comes out ~0.7 px too high (see `docs/results/plain_tracking.md`).
+- For a box, add `"point"`: the pixel (first frame) of the point the simulator tracks
+  (the block's top-face centre). Without it the tracker follows the middle of what it
+  sees. For a ball or a bob leave `point` out: the middle is what the sim tracks.
+
+## Check each take on the spot
+
+Copy the clip to the laptop and run
+
+```
+python experiments/check_session.py data/real/<session>
+```
+
+It runs the clip's tracker and prints, per clip, where the release is, how long the
+object rested before it, how much of the motion was tracked, and warnings for the usual
+mistakes (too little rest, the object lost or leaving the image, the phone moved, the
+exposure changed, a slow-motion file whose frame rate doesn't match `clip.json`). It
+also writes `check.png` with the tracked path drawn on the first frame. Film again
+while everything is still set up.
+
 ## Folder layout
 
 ```
@@ -75,7 +116,7 @@ data/real/<session>/
   "fps": 120,
   "known": {"mass": 0.057, "drop_height": 0.80},
   "free": ["restitution", "air_drag", "lateral_velocity"],
-  "marker": {"hue": 0, "hue_tol": 20},
+  "tracker": "background",
   "start_frame": null,
   "end_frame": null,
   "scale_m_per_px": null,
@@ -89,13 +130,11 @@ found automatically from the ~1 s at rest at the start of the clip, and the fit 
 `time_offset` (where between two frames the release happened). Set it by hand only if
 detection picks the wrong frame.
 
-No marker on the object? Add `"point": [u, v]`: the pixel (in the first frame) of the
-point the simulator tracks (the block's top-face centre, the can's axle). The clip is
-then tracked by the object's appearance (`real2sim.appearance.track_object`) instead of
-its colour. This works for a textured object that fills a good part of a 48 px patch
-(`"patch"` changes the size): a book, a printed box. It does not work for small plain
-objects against a busy background (a ball, a pendulum bob), and on a rolling object it
-follows the object, not a point on its rim. Leave `scale_m_per_px` empty when a checkerboard
+No marker on the object? Use `"tracker": "background"` for a ball or a bob, or
+`"point": [u, v]` (the pixel of the tracked point in the first frame) for a textured
+box: see *Which tracker* above. `"patch"` changes the appearance tracker's patch size.
+A rolling can is the one case neither handles yet: they follow the can, not a point on
+its rim; use the marker. Leave `scale_m_per_px` empty when a checkerboard
 calibration exists. Give every clip of the same object the same `object` name: with
 `--joint` they are fitted together (one restitution for the ball, its own drop for
 each clip), which pins the physics down better than any single clip.
@@ -133,8 +172,9 @@ pixel positions of the two ruler marks and their (x, z) in the plane of motion.
 
 ## Checklist before leaving
 
-- [ ] the marker is visible and in focus in every frame of every clip
-- [ ] nothing else red in view
+- [ ] `check_session.py` prints OK for every clip
+- [ ] the marker (if used) is visible and in focus in every frame of every clip
+- [ ] nothing else red in view (marker) / nothing else moving (background)
 - [ ] phone did not move between calibration clip and motion clips
 - [ ] top-left inner corner of the upright board measured (x, z)
 - [ ] masses / lengths written down in each `clip.json`

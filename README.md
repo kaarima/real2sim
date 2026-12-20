@@ -14,7 +14,8 @@ what gets tracked.*
 
 0. **calibrate the phone**: a printed checkerboard tells us the lens and where the phone stands; tracked pixels
    are then mapped into the sim's ideal camera (Zhang's method from scratch, `real2sim.calib`)
-1. **track**: get the motion out of the video (colour marker + Kalman filter, `real2sim.tracking`)
+1. **track**: get the motion out of the video (colour marker, background subtraction or a learned appearance
+   model, each with a Kalman filter: `real2sim.tracking`, `real2sim.background`, `real2sim.appearance`)
 2. **simulate**: run the MuJoCo scene with some guessed parameters (`real2sim.scenes`)
 3. **compare**: how far off is the sim from the video (position / velocity / time-shift / DTW losses, `real2sim.losses`)
 4. **optimize**: fix the guesses. CMA-ES written from scratch (`real2sim.cmaes`), plus finite-difference
@@ -62,11 +63,12 @@ things worth knowing before filming anything:
 
 ## filming your own
 
-see the [capture guide](docs/capture_guide.md): tripod, red tape, checkerboard, three takes of each motion.
-no red tape? give the pixel of the point to track in `clip.json` (`"point": [u, v]`) and a learned
-appearance tracker (a MOSSE correlation filter, `real2sim.appearance`) follows the object instead. it needs
-an object with some texture that fills a good part of a 48 px patch (a book, a box); small plain objects
-(a ball, a pendulum bob) still need the marker.
+see the [capture guide](docs/capture_guide.md): tripod, checkerboard, three takes of each motion.
+three trackers, picked by `"tracker"` in `clip.json`: a red tape marker (`real2sim.tracking`), background
+subtraction for small or plain objects without tape (a ball, a pendulum bob; `real2sim.background`), and a
+learned appearance tracker for a textured box (a MOSSE correlation filter from the clicked point,
+`real2sim.appearance`). right after filming, `python experiments/check_session.py data/real/<session>` flags
+the usual capture mistakes (too little rest, phone moved, exposure changed) and draws the track on each clip.
 then `python experiments/fit_session.py data/real/<session> --joint` fits every clip (clips of the same object
 together) and writes a `fit.json` next to it.
 
@@ -87,6 +89,7 @@ python experiments/optimizer_comparison.py
 python experiments/heldout_validation.py    # ~35 min on a laptop CPU
 python experiments/policy_transfer.py       # ~7 min
 python experiments/feedback_policy.py       # ~2 min
+MUJOCO_GL=egl python experiments/plain_tracking.py
 ```
 
 ## status
