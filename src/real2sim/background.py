@@ -15,7 +15,8 @@ moving object, its shadow or sensor noise. Per frame:
    isolated noisy pixels.
 6. Connected components (row runs joined with union-find).
 7. The blob nearest the Kalman prediction, with an area not too far from the object's
-   area at the start, is the object; its centroid is the measurement.
+   area at the start, is the object; its centroid, with edge pixels weighted by how
+   much they differ, is the measurement.
 
 Everything here is NumPy; OpenCV is only used to read the video.
 """
@@ -111,16 +112,21 @@ class Subtractor:
         self._bg_v = self.background.max(-1)
         self._bg_c = chromaticity(self.background)
 
-    def mask(self, frame: np.ndarray) -> np.ndarray:
+    def classify(self, frame: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """(difference to the background, foreground mask, shadow mask)."""
         img = np.asarray(frame, np.float32)
         diff = np.abs(img - self.background).max(-1)
         fg = diff > max(self.k * self.sigma, self.min_diff)
+        shadow = np.zeros_like(fg)
         if self.shadows:
             ratio = img.max(-1) / np.maximum(self._bg_v, 1.0)
             lo, hi = self.shadow_ratio
             same_colour = np.abs(chromaticity(img) - self._bg_c).max(-1) < self.shadow_chroma
-            fg &= ~((ratio >= lo) & (ratio <= hi) & same_colour)
-        return fg
+            shadow = fg & (ratio >= lo) & (ratio <= hi) & same_colour
+        return diff, fg & ~shadow, shadow
+
+    def mask(self, frame: np.ndarray) -> np.ndarray:
+        return self.classify(frame)[1]
 
 
 def _shift_all(mask: np.ndarray, r: int, op) -> np.ndarray:
@@ -218,6 +224,7 @@ def core(mask: np.ndarray) -> np.ndarray:
 class Blob:
     centroid: np.ndarray  # (u, v) of the blob's thick core, pixel centres at +0.5
     area: int  # pixels of the whole blob
+    core: tuple[np.ndarray, np.ndarray] | None = None  # (rows, cols) of the core pixels
 
 
 def blobs(mask: np.ndarray, min_area: int = 4) -> list[Blob]:
@@ -231,8 +238,25 @@ def blobs(mask: np.ndarray, min_area: int = 4) -> list[Blob]:
         if area < min_area:
             continue
         ys, xs = np.nonzero(core(np.pad(piece, 2)))
-        out.append(Blob(np.array([xs.mean() - 2 + sx.start + 0.5, ys.mean() - 2 + sy.start + 0.5]), area))
+        ys, xs = ys - 2 + sy.start, xs - 2 + sx.start
+        out.append(Blob(np.array([xs.mean() + 0.5, ys.mean() + 0.5]), area, (ys, xs)))
     return out
+
+
+def soft_centroid(blob: Blob, diff: np.ndarray, shadow: np.ndarray) -> np.ndarray:
+    """Centroid of the blob's core and a one-pixel ring around it, each pixel weighted
+    by how much it differs from the background (full weight from 2/3 of the object's
+    typical difference). Edge pixels that the object only partly covers count partly, so
+    the centre doesn't jump by a pixel row each time noise flips a pixel at the
+    threshold; shadow pixels in the ring don't count."""
+    region = np.zeros(diff.shape, bool)
+    region[blob.core] = True
+    region = dilate(region, 1) & ~shadow
+    full = max(float(np.median(diff[blob.core])) * 2 / 3, 1e-6)
+    w = np.clip(diff / full, 0.0, 1.0) * region
+    ys, xs = np.nonzero(w)
+    ww = w[ys, xs]
+    return np.array([(ww * xs).sum() / ww.sum() + 0.5, (ww * ys).sum() / ww.sum() + 0.5])
 
 
 def _bounding_boxes(lab: np.ndarray, n: int) -> list[tuple[slice, slice]]:
@@ -286,7 +310,8 @@ def track_moving(
     offset = np.zeros(2)
     for i, img in enumerate(frames):
         pred = kf.predict() if kf.x is not None else None
-        found = blobs(opening(sub.mask(img), open_radius), min_area)
+        diff, fg, shadow = sub.classify(img)
+        found = blobs(opening(fg, open_radius), min_area)
         pick: Blob | None = None
         if found and pred is None:
             if start is not None:
@@ -304,11 +329,12 @@ def track_moving(
             ]
             pick = min(ok, key=lambda b: np.linalg.norm(b.centroid - pred)) if ok else None
         if pick is not None:
+            centre = soft_centroid(pick, diff, shadow)
             if ref_area is None:
                 ref_area = float(pick.area)
                 if keep_offset and start is not None:
-                    offset = np.asarray(start, float) - pick.centroid
-            z = pick.centroid + offset
+                    offset = np.asarray(start, float) - centre
+            z = centre + offset
             raw[i] = z
             area[i] = pick.area
             kf.update(z)
