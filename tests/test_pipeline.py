@@ -184,3 +184,37 @@ def test_run_clip_with_a_clicked_point_needs_no_marker(tmp_path):
     assert res.detected and res.release_frame == REST - 1
     assert res.calibration.params["friction"] == pytest.approx(0.5, rel=0.03)
     assert res.calibration.params["initial_velocity"] == pytest.approx(2.4, rel=0.03)
+
+
+def test_run_clip_tracks_a_plain_object_by_background_subtraction(tmp_path):
+    """A plain grey puck (no marker colour, no texture) on a textured table, filmed from a
+    tripod; it stops and then sits still for most of the clip. ``"tracker": "background"``
+    follows it without a click and the fit gets the push back."""
+    pytest.importorskip("cv2")
+    from real2sim.pipeline import run_clip
+    from real2sim.tracking import write_video
+
+    scene = get_scene("sliding_block")
+    truth = {"friction": 0.5, "initial_velocity": 2.4}
+    n = REST + 31 + 40  # 40 more frames at rest after it stopped
+    offset = -(REST - 1 + SUBFRAME) / FPS
+    world = Problem(scene, np.zeros((n, 3)), free=[], fps=FPS).predict({**truth, TIME_OFFSET: offset})
+    px = project(scene.default_camera, world, W, H)
+    rng = np.random.default_rng(0)
+    table = np.kron(rng.uniform(110, 160, (H // 8, W // 8)), np.ones((8, 8)))[..., None] * [1.0, 0.9, 0.75]
+    yy, xx = np.mgrid[0:H, 0:W] + 0.5
+    frames = np.empty((n, H, W, 3), np.uint8)
+    for i, (u, v) in enumerate(px):
+        img = table.copy()
+        img[(xx - u) ** 2 + (yy - v) ** 2 <= 6**2] = (60, 70, 90)
+        frames[i] = np.clip(img + rng.normal(0, 2, img.shape), 0, 255)
+    folder = tmp_path / "s" / "puck_01"
+    folder.mkdir(parents=True)
+    write_video(frames, folder / "video.mp4", FPS)
+    ClipMeta(scene="sliding_block", fps=FPS, free=["friction", "initial_velocity"], tracker="background").save(
+        folder / "clip.json"
+    )
+    res = run_clip(folder, scene.default_camera, max_evals=400)
+    assert res.detected and res.release_frame == REST - 1
+    assert res.calibration.params["friction"] == pytest.approx(0.5, rel=0.03)
+    assert res.calibration.params["initial_velocity"] == pytest.approx(2.4, rel=0.03)

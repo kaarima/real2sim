@@ -10,6 +10,9 @@ from .scenes import get_scene
 from .tracking import ColorSpec
 
 
+TRACKERS = ("marker", "appearance", "background")
+
+
 @dataclass
 class ClipMeta:
     scene: str
@@ -23,6 +26,7 @@ class ClipMeta:
     object: str | None = None  # clips of the same object are fitted together (run_session(joint=True))
     point: list[float] | None = None  # (u, v) of the point to track in frame 0: no marker, learned tracker
     patch: int = 48  # learned tracker's patch side, px (the object should fill a good part of it)
+    tracker: str | None = None  # "marker", "appearance" or "background"; None: appearance if point, else marker
     notes: str = ""
 
     def validate(self) -> None:
@@ -43,6 +47,17 @@ class ClipMeta:
         ColorSpec(**self.marker)  # raises on unknown keys
         if self.point is not None and len(self.point) != 2:
             raise ValueError("point must be [u, v] (pixels in the first frame)")
+        if self.tracker not in (None, *TRACKERS):
+            raise ValueError(f"tracker must be one of {TRACKERS}, got {self.tracker!r}")
+        if self.tracker == "appearance" and self.point is None:
+            raise ValueError('tracker "appearance" needs "point": the pixel to follow in frame 0')
+
+    @property
+    def tracker_name(self) -> str:
+        """The tracker to use: as given, else appearance with a point and marker without."""
+        if self.tracker is not None:
+            return self.tracker
+        return "appearance" if self.point is not None else "marker"
 
     @property
     def color(self) -> ColorSpec:

@@ -40,6 +40,8 @@ def test_frames_are_trimmed_to_start_frame(tmp_path):
         {"scene": "pendulum", "fps": 30, "free": ["mass"], "start_frame": 5, "end_frame": 5},
         {"scene": "pendulum", "fps": 30, "free": ["mass"], "marker": {"colour": 1}},
         {"scene": "pendulum", "fps": 30, "free": ["mass"], "typo_key": 1},
+        {"scene": "pendulum", "fps": 30, "free": ["mass"], "tracker": "optical_flow"},
+        {"scene": "pendulum", "fps": 30, "free": ["mass"], "tracker": "appearance"},
     ],
 )
 def test_invalid_metadata_is_rejected(tmp_path, bad):
@@ -47,3 +49,10 @@ def test_invalid_metadata_is_rejected(tmp_path, bad):
     p.write_text(json.dumps(bad))
     with pytest.raises((ValueError, KeyError, TypeError)):
         ClipMeta.load(p)
+
+
+def test_tracker_defaults_follow_the_point():
+    meta = ClipMeta(scene="pendulum", fps=30, free=["mass"])
+    assert meta.tracker_name == "marker"
+    assert ClipMeta(scene="pendulum", fps=30, free=["mass"], point=[10, 20]).tracker_name == "appearance"
+    assert ClipMeta(scene="pendulum", fps=30, free=["mass"], tracker="background").tracker_name == "background"
