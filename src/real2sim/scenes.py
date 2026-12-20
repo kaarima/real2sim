@@ -165,6 +165,11 @@ class Scene:
     def _init(self, model: mujoco.MjModel, data: mujoco.MjData, p: Mapping[str, float]) -> None:
         pass
 
+    def _step(self, model: mujoco.MjModel, data: mujoco.MjData, p: Mapping[str, float]) -> None:
+        """Advance by one ``timestep``. Scenes override this to sub-step around contacts."""
+        self._control(model, data, p)
+        mujoco.mj_step(model, data)
+
     def _control(self, model: mujoco.MjModel, data: mujoco.MjData, p: Mapping[str, float]) -> None:
         pass
 
@@ -224,8 +229,7 @@ class Scene:
         for i in range(n):
             if i > 0:
                 for _ in range(substeps):
-                    self._control(model, data, p)
-                    mujoco.mj_step(model, data)
+                    self._step(model, data, p)
                 # mj_step leaves site_xpos at the pre-integration state: refresh it
                 mujoco.mj_kinematics(model, data)
             t[i] = data.time
@@ -278,8 +282,14 @@ class BouncingBall(Scene):
     contact_stiffness = 2.0e5  # 1/s^2, contact lasts ~ pi/sqrt(k) ~ 7 ms
     # A 7 ms contact spans only ~4 steps at 1/600 s, and the bounce height then depends
     # on where the impact falls between steps (restitution ripple of +-10 %). 1/2400 s
-    # resolves the contact with ~17 steps and brings the ripple down to ~+-2 %.
+    # resolves the contact with ~17 steps and brings the ripple down to ~+-1 %, but the
+    # ripple is a sawtooth in the impact phase: a tiny change of restitution or drop
+    # height moves an impact across a step boundary and the bounce jumps by 2 %. That
+    # makes the fitting loss jagged (narrow wells) and spoils forecasts of new clips.
+    # So flight uses 1/2400 s and every step near or in contact is split into
+    # ``contact_substeps`` smaller ones, which shrinks the sawtooth by the same factor.
     timestep = 1.0 / 2400.0
+    contact_substeps = 16
     params = (
         ParamSpec("mass", 0.1, 0.01, 1.0, log=True, unit="kg"),
         ParamSpec("restitution", 0.7, 0.05, 0.95),
@@ -313,6 +323,7 @@ class BouncingBall(Scene):
             solimp="0.99 0.99 0.001"/>
     </body></worldbody></mujoco>"""
         model = mujoco.MjModel.from_xml_string(xml)
+        model.opt.timestep = cls.timestep / cls.contact_substeps  # the whole test is near contact
         data = mujoco.MjData(model)
         data.qvel[2] = -impact_speed
         v_out = 0.0
@@ -354,6 +365,18 @@ class BouncingBall(Scene):
 
     def _init(self, model, data, p):
         data.qvel[0] = p["lateral_velocity"]
+
+    def _step(self, model, data, p):
+        gap = data.qpos[2] - self.radius  # height of the ball's bottom above the floor
+        reach = 2.0 * abs(data.qvel[2]) * self.timestep + 1e-4  # could touch within this step
+        if gap > reach and data.ncon == 0:
+            super()._step(model, data, p)
+            return
+        coarse = model.opt.timestep
+        model.opt.timestep = coarse / self.contact_substeps
+        for _ in range(self.contact_substeps):
+            super()._step(model, data, p)
+        model.opt.timestep = coarse
 
     def _control(self, model, data, p):
         # linear air drag, applied as an external force on the ball

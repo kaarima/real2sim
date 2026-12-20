@@ -133,13 +133,36 @@ def test_bounce_does_not_depend_on_impact_phase_within_a_timestep():
     restitution must stay smooth, otherwise identification sees a rugged loss."""
     ball = BouncingBall()
     effective = []
-    for h0 in np.linspace(0.99, 1.01, 7):
-        traj = ball.rollout({"restitution": 0.6, "drop_height": h0, "air_drag": 1e-4, "lateral_velocity": 0.0},
-                            duration=0.9, fps=600)
+    for h0 in np.linspace(0.79, 0.81, 21):  # 2 cm of drop height: impacts cross several steps
+        traj = ball.rollout({"restitution": 0.8, "drop_height": h0, "air_drag": 1e-4, "lateral_velocity": 0.0},
+                            duration=0.9, fps=2400)
         z = traj.pos[:, 2] - ball.radius
         i = int(np.argmin(z))
         effective.append(math.sqrt(z[i:].max() / (h0 - ball.radius)))
-    assert np.ptp(effective) < 0.05
+    # one step per 1/2400 s gave a 2.2 % sawtooth; contact sub-steps bring it to ~0.15 %
+    assert np.ptp(effective) < 0.004
+
+
+def test_contact_substeps_only_refine_steps_near_the_floor():
+    class Counting(BouncingBall):
+        calls = 0
+
+        def _control(self, model, data, p):
+            Counting.calls += 1
+            super()._control(model, data, p)
+
+    ball = Counting()
+    model, data, p = ball.build({"drop_height": 1.0})
+    coarse = model.opt.timestep
+    ball._step(model, data, p)  # far above the floor: one ordinary step
+    assert Counting.calls == 1
+    assert data.time == pytest.approx(coarse)
+    data.qpos[2] = ball.radius + 1e-5  # about to touch: same total time, in small steps
+    t0 = data.time
+    ball._step(model, data, p)
+    assert Counting.calls == 1 + ball.contact_substeps
+    assert data.time - t0 == pytest.approx(coarse)
+    assert model.opt.timestep == coarse  # restored for the next flight step
 
 
 @pytest.mark.parametrize("name", sorted(SCENES))
