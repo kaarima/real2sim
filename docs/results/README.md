@@ -11,6 +11,7 @@ All numbers come from scripts in `experiments/` and are reproducible on a laptop
 | [heldout.md](heldout.md) | calibrate on two clips of an object, predict a third started differently |
 | [policy_transfer.md](policy_transfer.md) | a policy trained in the default, randomized or calibrated sim, run in the "real" world |
 | [feedback_policy.md](feedback_policy.md) | two pushes with feedback: does looking where the block stopped make up for a wrong simulator? |
+| [plain_tracking.md](plain_tracking.md) | no red marker: background subtraction vs. the appearance tracker on plain balls, bobs and a block |
 
 ![identifiability](identifiability.png)
 
@@ -102,6 +103,22 @@ All numbers come from scripts in `experiments/` and are reproducible on a laptop
    its inverse policy, regressed over worlds from ice to rubber, is not even monotone in
    the target distance, and no feedback rescues a policy that asks for a harder push to
    go less far.
+
+11. **A plain ball needs no tape, only a tripod.** Subtracting the empty scene (learned
+   from the clip itself) tracks a plain yellow ball within 0.09 px and a pendulum bob
+   within 0.16 px, as well as the red marker (0.11 px), with the bob's rod and the ball's
+   shadow in view; restitution and damping come out within 0.1–0.2 %. Contrast is what
+   matters: a white ball on the light grey floor loses its shaded underside and sits
+   ~1 px high once it rolls on the floor (restitution 0.8 % off). The learned appearance
+   tracker loses all of these plain objects (15–32 % of frames found): it needs texture.
+   A plain block works with its first-frame point and the offset kept, but perspective
+   moves that offset by up to 2.5 px (friction 1.3 % off): tape or a textured box is
+   better there. Two details made it work: the empty scene comes from two half-clip
+   medians, because an object that stops early and sits still for the rest of the clip
+   *is* the plain median there; and the centre is taken over the blob's thick core with
+   edge pixels weighted by contrast, which drops the string and stops the centre from
+   jumping by a pixel row when noise flips one pixel (rest jitter 0.4 → 0.2 px, which
+   had moved the detected release by three frames).
 
 ## Limitations
 

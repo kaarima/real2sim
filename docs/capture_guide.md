@@ -8,6 +8,8 @@ of fiddling later.
 
 - A phone that can record **60 fps** (120/240 fps slow-motion is even better for
   bounces). Lock exposure/focus (long-press on the subject in most camera apps).
+  720p is plenty (the trackers are sub-pixel), and the whole clip is loaded into memory:
+  5 s at 1080p and 120 fps is ~3.7 GB, at 720p ~1.7 GB. Keep clips short.
 - A **tripod or a stack of books**. The phone must not move during a clip.
 - **Red marker** (optional, see *Which tracker* below): a 1–2 cm dot of matte red tape
   or paper (glossy tape reflects the light and turns white). Nothing else red in view

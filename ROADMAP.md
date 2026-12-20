@@ -18,11 +18,12 @@ Work top to bottom. Each item ends with code that runs and tests that pass. CPU 
 - [x] Simple colour/marker tracker (OpenCV) for controlled videos
 - [x] Camera calibration from a checkerboard / known object size
 - [x] Learned tracker option: MOSSE correlation filter learned from the first frame (`clip.json` `point`)
-- [ ] Small or plain objects without a marker (background subtraction, a learned detector)
+- [x] Small or plain objects without a marker: background subtraction (`"tracker": "background"`); a rolling can's rim point still needs the marker
 - [x] Synthetic-video end-to-end test: render → track → identify → compare to ground truth
 
 ## M4 – Real videos
 - [x] Data format + capture guide for phone videos
+- [x] Check a recorded take on the spot (`check_session.py`: rest, lost frames, phone moved, exposure, fps)
 - [ ] Real experiments: sliding, falling, rolling objects; a robot arm
 - [x] Held-out validation on synthetic clips (calibrate on two clips, predict a third started differently)
 - [x] `run_clip` / `run_session`: recorded clip folder → release detection → fit → `fit.json`

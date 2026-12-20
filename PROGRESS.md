@@ -2,6 +2,51 @@
 
 Newest entry first. Each entry: what was done, decisions, what's next.
 
+## 2026-12-20 (evening)
+Done
+- M3: `real2sim.background`: tracking by background subtraction for small or plain objects
+  without a marker (a ball, a pendulum bob), all NumPy: empty scene from the clip itself
+  (median of sampled frames), robust noise sigma, shadow test (darker by 0.3–0.8 with the
+  same chromaticity), opening, connected components from row runs + union-find, the blob
+  nearest the Kalman prediction with a sane area, centre over the blob's thick core.
+  `clip.json` takes `"tracker": "background"` (`"marker"`, `"appearance"` too; default as before).
+- Experiment `docs/results/plain_tracking.md` (rendered, sensor noise sigma 2): plain yellow
+  ball 0.09 px mean (red marker 0.11), bob 0.16 px with its rod in view; restitution and
+  damping within 0.1–0.2 %. White ball on light grey floor 0.9 px (restitution 0.8 %).
+  Appearance tracker loses every plain object (15–32 % found). Plain block with its point
+  and the offset kept: 1.5 px, friction 1.3 %.
+- Prep for real clips: `real2sim.check` + `experiments/check_session.py`: per take, the
+  release, rest time, tracked fraction, phone movement (phase correlation of first and last
+  frame), exposure change, slow-motion fps mismatch, object at the image edge or too small;
+  writes `check.png` with the track drawn. Capture guide: "Which tracker" table, checking
+  each take on the spot, resolution/memory note.
+- `render(..., marker_rgba=...)` repaints the marker (plain objects for tests).
+
+Decisions
+- Background from two half-clip medians, not one. A block that stops after 0.6 s and sits
+  still for the rest of a 2.5 s clip *is* the plain median at its end position: the
+  tracker lost it at 36 % of the clip. Where the halves disagree, the place that stands out
+  from its ring of floor in the first frame (more than in the last) held the object at the
+  start (use the second half there); elsewhere it stopped there (use the first half).
+  Picking a single seed region first failed: shadows and the rod made more regions.
+- Centre over the blob's core (opening with half its own inradius): a fixed 3x3 opening
+  kept the 3 px pendulum rod where it crossed the floor (11 px error). Then edge pixels
+  weighted by contrast: the binary centroid jittered 0.4 px at rest after mp4 compression,
+  enough to put the detected release three frames early.
+- Shadow ratio up to 0.8, not 0.95: a white ball's shaded underside was 0.8–0.95 of the
+  floor and counted as shadow. MuJoCo's shadows are ~0.4.
+
+Next
+- M4: first real session. Tape is now optional for the ball and the pendulum. Videos to
+  record (see `docs/capture_guide.md`, check each with `check_session.py`):
+  `calib_checkerboard.mp4`, `board_in_plane.mp4`, `ruler.mp4`; 3 × `drop_*` (yellow
+  tennis ball, `"tracker": "background"`, 120 fps if possible), 3 × `pendulum_*` (keys or a
+  small bottle on a string, >= 10 s, background), 3 × `slide_*` (a book: red tape, or
+  `"point"` with a textured cover).
+- Video memory: read frames in chunks or downscale on read before 1080p clips.
+- Regenerate the older reports with the sub-stepped ball; a rolling can's rim point
+  without a marker (needs the can's rotation).
+
 ## 2026-12-20
 Done
 - Merged the daily branches into main. The Dec 15–17 line (joint fits, held-out
