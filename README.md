@@ -35,10 +35,10 @@ middle: sim with default parameters, right: sim after calibration.
 - skip the camera calibration and friction / pendulum length come out 2–6 % off; a ruler in the shot gets
   that down to ~0.2 %, a checkerboard to the noise level ([calibration report](docs/results/calibration.md))
 - **predicting a clip it never saw**: calibrate on two clips, predict a third started differently. off by
-  0.05–0.5 cm for the block, cylinder and pendulum (default parameters: 14–31 cm), 3–5 cm for the bouncing
+  0.05–0.5 cm for the block, cylinder and pendulum (default parameters: 14–31 cm), 0.1–0.3 cm for the bouncing
   ball ([held-out report](docs/results/heldout.md))
 - **training a policy in it**: a policy learned in the calibrated sim pushes a block to its target within
-  0.6 cm and drops a ball to a bounce height within 1.1 cm; learned in the default sim it misses by 22 cm and
+  0.6 cm and drops a ball to a bounce height within 0.1 cm; learned in the default sim it misses by 22 cm and
   9 cm ([policy transfer report](docs/results/policy_transfer.md))
 - **with feedback**: pushing the block onto a mark in two pushes (look where it stopped, push the rest), the
   calibrated sim lands 98 % of marks within 2 cm (0.65 cm mean, as good as the true physics). the default sim
@@ -52,7 +52,9 @@ things worth knowing before filming anything:
   motion is *exactly* the same. the sloppiness analysis finds this automatically. weigh one object and the
   problem goes away.
 - **bounces are nasty to fit.** a tiny change in bounciness moves the third bounce by a whole frame, so the loss has
-  many narrow valleys. fitting the first bounce first (a horizon curriculum) helps.
+  many narrow valleys. fitting the first bounce first (a horizon curriculum) helps, and so does splitting every
+  physics step near the floor into 16 smaller ones, so the bounce height no longer depends on where the impact
+  falls between two steps.
 - **film each motion more than once, started differently.** one pendulum swing can't tell air-like damping from
   dry friction in the pivot; two swings from different angles can, and predict a new swing 5× better.
 - **gradients are fast but fragile.** Levenberg-Marquardt needs ~10× fewer simulations than CMA-ES on smooth

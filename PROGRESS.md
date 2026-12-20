@@ -2,6 +2,39 @@
 
 Newest entry first. Each entry: what was done, decisions, what's next.
 
+## 2026-12-20
+Done
+- Merged the daily branches into main. The Dec 15–17 line (joint fits, held-out
+  validation, run_clip/run_session/run_object, domain randomization, policy transfer,
+  feedback policy, appearance tracker) is the base. The Dec 18–19 line had started again
+  from the old main and rebuilt held-out validation, the clip runner and joint fits under
+  other names (`real2sim.heldout`, `real2sim.joint`, `forecast_clip`, `run_takes`); those
+  are left out because `real2sim.validate`, `identify.JointProblem`, `run_object` and
+  `run_session` already do the same.
+- Kept from the Dec 18–19 line: contact sub-steps for the bouncing ball (`Scene._step`
+  hook, `BouncingBall.contact_substeps = 16`). One step per 1/2400 s made the effective
+  restitution a 2.2 % sawtooth in the impact phase, so the loss had narrow wells; now
+  ~0.15 %. The impact-phase test is tightened to 0.4 % peak to peak, plus a test that only
+  steps near the floor are split.
+- Reran held-out validation: ball 0.13 / 0.31 / 0.21 cm (single A / single B / joint),
+  0.12 cm with the true physics; was 3.0 / 4.8 / 4.4 cm. Restitution within 0.3 %, air drag
+  within 6 %. Other scenes unchanged.
+- Reran policy transfer: bounce policy from the calibrated sim misses by 0.10 cm, 100 % of
+  targets within 2 cm (was 1.1 cm, 80 %); calibrated DR 0.17 cm.
+- Finding from the Dec 19 work, worth keeping: fitting two pendulum swings jointly took dry
+  friction from ~20 % to ~4 % off and damping from 0.6 % to 0.14 % off, with held-out
+  error almost unchanged (the second swing pins a direction these forecasts don't need).
+
+Decisions
+- Daily work goes straight onto main from now on (pull first, tests green, then push).
+- Not regenerated: identifiability, optimizer and synthetic end-to-end reports still
+  show the ball before the contact sub-steps.
+
+Next
+- Regenerate the older reports with the sub-stepped ball.
+- M4: record the first real session and run `run_session` on it.
+- M3: objects without a marker.
+
 ## 2026-12-17
 Done
 - M5: `real2sim.feedback`: push a block onto a mark in several pushes, looking where it

@@ -30,7 +30,9 @@ All numbers come from scripts in `experiments/` and are reproducible on a laptop
 3. **Contacts make the loss rugged.** A bounce lasts ~7 ms, i.e. a handful of solver steps.
    At 1/600 s the bounce height depended on where the impact fell between two steps (±10 %
    restitution ripple), which shows up as hundreds of narrow local minima. Fixes applied:
-   a finer timestep for the ball scene (ripple ±2 %), an exact restitution parameter by
+   a finer timestep for the ball scene (ripple ±2 %), contact sub-steps on top of it (every
+   step near or in contact is split in 16, so the bounce no longer jumps by 2 % when an
+   impact crosses a step boundary; ripple ~0.15 %), an exact restitution parameter by
    inverting the simulated e(ζ) curve of MuJoCo's one-sided contact (a plain spring-damper
    formula is off by up to 0.1 because the contact can't pull), and a horizon curriculum
    (fit the first 40 % of the track, then 70 %, then all).
@@ -65,9 +67,10 @@ All numbers come from scripts in `experiments/` and are reproducible on a laptop
    parameters. Two pendulum swings fitted jointly (shared physics, own release angle and
    release time each) predict 5× better than either swing alone: a single swing trades
    viscous for dry friction (frictionloss came back as 0.0001 from the big swing, truth
-   0.01), two amplitudes pin both. Bounces remain the weak spot: 3–5 cm on the held-out
-   ball, against 1 cm with the true physics. Restitution comes back within 1 %, but air
-   drag is poorly determined and every later bounce compounds a small timing error.
+   0.01), two amplitudes pin both. Bounces were the weak spot (3–5 cm on the held-out ball)
+   until the contact sub-steps: the problem was the simulator, not the fit. Now the ball
+   is predicted within 0.1–0.3 cm, about as well as with the true physics (0.12 cm), with
+   restitution within 0.3 % and air drag within 6 %.
    Fitting more parameters needs a bigger budget: CMA-ES stopped at 800 evaluations on a
    7-parameter joint fit sat at 1.8× the noise floor, so the budget now scales per
    parameter.
@@ -75,12 +78,14 @@ All numbers come from scripts in `experiments/` and are reproducible on a laptop
 9. **Calibration is what makes a policy transfer.** A one-action policy (push speed for a
    slide distance, drop height for a bounce height) learned from simulated tries in the
    default sim misses by 22 cm (push) and 9 cm (bounce) in the "real" world; learned in
-   the sim calibrated from one noisy clip it misses by 0.6 cm and 1.1 cm, close to what
-   the true physics allows. Randomizing over the whole parameter range is worse than not
+   the sim calibrated from one noisy clip it misses by 0.6 cm and 0.1 cm, close to what
+   the true physics allows (the bounce was 1.1 cm before the contact sub-steps). Randomizing over the whole parameter range is worse than not
    randomizing on the push task (45 cm): the policy averages worlds that need very
    different pushes. Randomizing over the calibration's posterior is as good as the point
-   estimate when the posterior is sound, and worse when one clip leaves a parameter
-   unidentified (the ball's air drag): the range falls back to the prior.
+   estimate when the posterior is sound. Before the contact sub-steps one clip left the
+   ball's air drag unidentified and the range fell back to the prior (2.5 cm); now both
+   ball parameters are pinned and calibrated DR misses by 0.17 cm against 0.1 cm for the
+   point estimate.
 
 10. **Feedback helps a wrong simulator only if it learns from what it sees.** Pushing a
    block onto a mark in two pushes (look where it stopped, push the rest) cuts the default
@@ -102,7 +107,8 @@ All numbers come from scripts in `experiments/` and are reproducible on a laptop
 
 - The Laplace intervals model random tracking noise only. Systematic errors (marker shading,
   lens distortion, wrong camera pose) bias the estimate without widening the interval, and on
-  bounces the rugged loss makes the intervals overconfident.
+  bounces the rugged loss made the intervals overconfident (measured before the contact
+  sub-steps; not rechecked yet).
 - Camera calibration is tested on rendered checkerboards only (exact lens model, no motion
   blur, perfectly flat board). Real phones also have rolling shutter and video
   stabilisation, which the model does not cover; turn stabilisation off when filming.
