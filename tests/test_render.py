@@ -70,3 +70,12 @@ def test_save_gif(tmp_path):
     frames, _, _ = synthetic_video(get_scene("sliding_block"), duration=0.3, fps=10, width=64, height=48)
     path = save_gif(frames, tmp_path / "a.gif", fps=10)
     assert path.stat().st_size > 0
+
+
+@needs_gl
+def test_marker_can_be_repainted():
+    """A plain-coloured ball, for trackers that must not rely on the red marker."""
+    frames, _, px = synthetic_video(get_scene("bouncing_ball"), duration=0.1, fps=10, marker_rgba=(0.1, 0.2, 0.9, 1))
+    u, v = px[0].astype(int)
+    r, g, b = frames[0, v, u].astype(int)
+    assert b > r + 60 and b > g + 30

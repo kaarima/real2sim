@@ -69,10 +69,16 @@ def render_trajectory(
     width: int = 320,
     height: int = 240,
     params: Mapping[str, float] | None = None,
+    marker_rgba: tuple[float, float, float, float] | None = None,
 ) -> np.ndarray:
-    """Replay a trajectory's states through the renderer. Returns uint8 frames (N, H, W, 3)."""
+    """Replay a trajectory's states through the renderer. Returns uint8 frames (N, H, W, 3).
+
+    ``marker_rgba`` repaints the red marker material (e.g. a plain white ball, to test
+    trackers that don't use the colour)."""
     camera = camera or scene.default_camera
     model = mujoco.MjModel.from_xml_string(scene.xml(params or traj.params, cameras=[camera]))
+    if marker_rgba is not None:
+        model.mat_rgba[mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_MATERIAL, "marker")] = marker_rgba
     data = mujoco.MjData(model)
     frames = np.empty((len(traj.t), height, width, 3), dtype=np.uint8)
     with mujoco.Renderer(model, height=height, width=width) as renderer:
@@ -93,11 +99,12 @@ def synthetic_video(
     camera: CameraSpec | None = None,
     width: int = 320,
     height: int = 240,
+    marker_rgba: tuple[float, float, float, float] | None = None,
 ) -> tuple[np.ndarray, Trajectory, np.ndarray]:
     """Simulate with known parameters and render. Returns (frames, trajectory, true pixels)."""
     camera = camera or scene.default_camera
     traj = scene.rollout(params, duration=duration, fps=fps)
-    frames = render_trajectory(scene, traj, camera, width, height)
+    frames = render_trajectory(scene, traj, camera, width, height, marker_rgba=marker_rgba)
     pixels = project(camera, traj.pos, width, height)
     return frames, traj, pixels
 
