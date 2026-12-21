@@ -108,3 +108,51 @@ def test_detect_motion_start_raises_without_motion():
     still = np.full((30, 2), 100.0) + np.random.default_rng(1).normal(0, 0.2, size=(30, 2))
     with pytest.raises(ValueError):
         detect_motion_start(still)
+
+
+def test_downscale_averages_blocks_and_keeps_the_corner_as_origin():
+    from real2sim.tracking import downscale
+
+    img = np.zeros((7, 9, 3), np.uint8)
+    img[2:4, 4:6] = 200  # one 2x2 block of the small image
+    small = downscale(img, 2)
+    assert small.shape == (3, 4, 3)
+    assert small[1, 2].tolist() == [200, 200, 200] and small.sum() == 3 * 200
+    assert downscale(img, 1) is img
+
+
+def test_track_in_a_downscaled_video_maps_back_to_full_size_pixels():
+    t = np.arange(30) / 30
+    centres = [(30 + 80 * s, 25 + 40 * s**2) for s in t]
+    frames = draw_frames(centres, radius=6.0)
+    from real2sim.tracking import downscale
+
+    small = np.stack([downscale(f, 2) for f in frames])
+    tr = track_marker(small, fps=30, min_area=2).scaled(2)
+    assert tr.found.all()
+    assert np.abs(tr.raw - np.array(centres)).max() < 0.5
+    assert tr.area.mean() == pytest.approx(np.pi * 6.0**2, rel=0.15)
+
+
+def test_choose_factor_keeps_frames_within_the_budget():
+    from real2sim.tracking import choose_factor
+
+    assert choose_factor(90, 1920, 1080, budget=1.5e9) == 1  # 3 s at 30 fps
+    f = choose_factor(1200, 1920, 1080, budget=1.5e9)  # 10 s at 120 fps
+    assert f == 3 and 1200 * (1080 // f) * (1920 // f) * 3 <= 1.5e9
+    assert choose_factor(1200, 1920, 1080, budget=1.5e9 * 100) == 1
+
+
+def test_read_video_shrinks_while_reading_and_reports_the_header(tmp_path):
+    from real2sim.tracking import video_info
+
+    frames = np.zeros((12, 64, 96, 3), np.uint8)
+    frames[:, 20:40, 30:60] = (255, 255, 255)
+    path = tmp_path / "v.mp4"
+    write_video(frames, path, fps=30)
+    n, w, h, fps = video_info(path)
+    assert (n, w, h) == (12, 96, 64) and fps == pytest.approx(30)
+    small, _ = read_video(path, factor=4)
+    assert small.shape == (12, 16, 24, 3)
+    assert small[:, 6:9, 9:14].mean() > 240 and small[:, :4].mean() < 15
+    assert len(read_video(path, max_frames=5, factor=2)[0]) == 5

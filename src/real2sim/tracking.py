@@ -12,7 +12,8 @@ Pipeline per frame:
    (motion blur, occlusion). Frames without a measurement are reported as NaN in
    ``raw`` so the losses can ignore them.
 
-OpenCV is only used (optionally) to read video files.
+OpenCV is only used (optionally) to read video files; long or high-resolution clips
+are shrunk while reading (``read_video(..., factor=s)``) and the track scaled back.
 """
 
 from __future__ import annotations
@@ -106,6 +107,12 @@ class Track:
     def slice(self, start: int, stop: int | None = None) -> "Track":
         return Track(raw=self.raw[start:stop], filtered=self.filtered[start:stop], area=self.area[start:stop])
 
+    def scaled(self, factor: float) -> "Track":
+        """The same track in an image ``factor`` times larger (a track from frames read
+        with ``read_video(..., factor=s)`` -> full-size pixels with ``scaled(s)``).
+        With pixel centres at +0.5 the corner is the origin, so this is exact."""
+        return Track(raw=self.raw * factor, filtered=self.filtered * factor, area=self.area * factor**2)
+
 
 def detect_motion_start(
     pixels: np.ndarray, rest_frames: int = 10, k: float = 6.0, min_px: float = 0.75, persist: int = 3
@@ -178,22 +185,83 @@ def track_marker(
     return Track(raw=raw, filtered=filt, area=area)
 
 
-def read_video(path: str, max_frames: int | None = None) -> tuple[np.ndarray, float]:
-    """Read a video file to RGB frames with OpenCV. Returns (frames, fps)."""
+VIDEO_BUDGET_BYTES = 1.5e9  # frames held in memory at once; a 1080p frame is 6.2 MB
+
+
+def downscale(img: np.ndarray, factor: int) -> np.ndarray:
+    """Shrink an (H, W, 3) image by an integer factor, averaging each factor x factor
+    block (no aliasing, unlike picking every factor-th pixel). The last rows/columns
+    that don't fill a block are dropped, which keeps the top-left corner as origin:
+    a point at (u, v) in the small image is at (factor * u, factor * v) in the big one
+    (pixel centres at +0.5)."""
+    if factor == 1:
+        return img
+    h, w = img.shape[0] // factor, img.shape[1] // factor
+    blocks = img[: h * factor, : w * factor].reshape(h, factor, w, factor, -1)
+    total = blocks.sum(axis=(1, 3), dtype=np.uint32)
+    return ((total + factor * factor // 2) // (factor * factor)).astype(np.uint8)
+
+
+def video_info(path: str) -> tuple[int, int, int, float]:
+    """(frame count, width, height, fps) from the file header, without decoding.
+    The frame count is the container's estimate; :func:`read_video` doesn't rely on it."""
+    import cv2
+
+    cap = cv2.VideoCapture(str(path))
+    if not cap.isOpened():
+        raise FileNotFoundError(path)
+    info = (
+        int(cap.get(cv2.CAP_PROP_FRAME_COUNT)),
+        int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)),
+        int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)),
+        float(cap.get(cv2.CAP_PROP_FPS) or 30.0),
+    )
+    cap.release()
+    return info
+
+
+def choose_factor(n_frames: int, width: int, height: int, budget: float = VIDEO_BUDGET_BYTES) -> int:
+    """Smallest integer downscale factor that keeps ``n_frames`` RGB frames within
+    ``budget`` bytes. 1 for anything up to a few seconds of 1080p."""
+    factor = 1
+    while n_frames * (height // factor) * (width // factor) * 3 > budget and min(width, height) // factor > 1:
+        factor += 1
+    return factor
+
+
+def read_video(path: str, max_frames: int | None = None, factor: int = 1) -> tuple[np.ndarray, float]:
+    """Read a video file to RGB frames with OpenCV. Returns (frames, fps).
+
+    Each frame is shrunk by ``factor`` (see :func:`downscale`) as soon as it is
+    decoded, and frames go straight into one preallocated array (grown by doubling if
+    the header undercounts), so a long 1080p clip never sits in memory at full size or
+    twice over."""
     import cv2
 
     cap = cv2.VideoCapture(str(path))
     if not cap.isOpened():
         raise FileNotFoundError(path)
     fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
-    frames = []
-    while max_frames is None or len(frames) < max_frames:
+    guess = max(int(cap.get(cv2.CAP_PROP_FRAME_COUNT)), 1)
+    if max_frames is not None:
+        guess = min(guess, max_frames)
+    out: np.ndarray | None = None
+    n = 0
+    while max_frames is None or n < max_frames:
         ok, bgr = cap.read()
         if not ok:
             break
-        frames.append(bgr[..., ::-1])
+        rgb = downscale(bgr[..., ::-1], factor)
+        if out is None:
+            out = np.empty((guess, *rgb.shape), np.uint8)
+        elif n == len(out):
+            out = np.concatenate([out, np.empty_like(out)])
+        out[n] = rgb
+        n += 1
     cap.release()
-    return np.stack(frames), float(fps)
+    if out is None:
+        raise ValueError(f"no frames could be read from {path}")
+    return out[:n], float(fps)
 
 
 def write_video(frames: np.ndarray, path: str, fps: float) -> None:
