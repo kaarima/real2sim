@@ -2,6 +2,37 @@
 
 Newest entry first. Each entry: what was done, decisions, what's next.
 
+## 2026-12-21
+Done
+- Prep for 1080p phone clips: `read_video(..., factor=s)` shrinks each frame while
+  decoding (block average, corner kept as origin) into one preallocated array; tracks
+  come back in full-size pixels with `Track.scaled(s)`, which is exact with pixel
+  centres at +0.5. `run_clip`/`check_clip` pick the factor themselves when a clip
+  wouldn't fit in ~1.5 GB (`choose_factor`; 5 s of 1080p at 120 fps -> 2), or take
+  `"downscale"` from `clip.json`. `point` and `patch` stay in full-size pixels.
+  A downscaled clip gives the same release frame and fit in the tests.
+- Reran `synthetic_e2e.py` with the sub-stepped ball: restitution 0.24 % off (was 2.81 %),
+  other scenes unchanged; GIFs for all five scenes now (pendulum and cylinder were
+  missing), every GIF under 1.2 MB. The script also writes `synthetic_e2e.json`.
+- M6: `real2sim.report` reads the reports back (JSON for end-to-end, the generated
+  Markdown tables of held-out and policy transfer) and `experiments/benchmark.py`
+  writes `docs/results/benchmark.md` (one calibration table, one "using the sim" table)
+  and `docs/index.html`, a static project page with the side-by-side GIFs. Serve `docs/`
+  with GitHub Pages to put it online.
+
+Decisions
+- The benchmark recomputes nothing: it only reads what the experiment scripts wrote, so
+  it can't drift from the reports, and it takes a second. Held-out (35 min) wasn't rerun.
+- Shrinking by a block average, not by skipping pixels: no aliasing, and the mapping back
+  is a plain multiply. Default stays full size for clips that fit.
+
+Next
+- M4: the first real session (same list as Dec 20: checkerboard clips, 3 drops, 3 pendulum
+  swings, 3 book slides; check each with `check_session.py`). Its clips then go into the
+  benchmark and the page.
+- M6: technical report (draft from `docs/results/README.md` findings).
+- Regenerate identifiability and optimizer reports with the sub-stepped ball.
+
 ## 2026-12-20 (evening)
 Done
 - M3: `real2sim.background`: tracking by background subtraction for small or plain objects

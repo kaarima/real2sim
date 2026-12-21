@@ -37,5 +37,5 @@ Work top to bottom. Each item ends with code that runs and tests that pass. CPU 
 - [x] A policy with feedback (several actions, a state): push the block onto a mark in two pushes
 
 ## M6 – Release
-- [ ] Side-by-side GIFs, benchmark table, project page
+- [x] Side-by-side GIFs, benchmark table, project page (synthetic: `experiments/benchmark.py` → `docs/results/benchmark.md`, `docs/index.html`; real clips join once recorded)
 - [ ] Technical report
