@@ -31,8 +31,10 @@ middle: sim with default parameters, right: sim after calibration.
 ![ball](docs/media/e2e_bouncing_ball.gif)
 ![arm](docs/media/e2e_two_link_arm.gif)
 
+(block, cylinder and pendulum: [synthetic end-to-end report](docs/results/synthetic_e2e.md))
+
 - friction, rolling resistance, pendulum length/damping: recovered within 0.1–0.4 % from a 320×240 video
-- restitution: within ~3 % (bounces make the loss bumpy, see below)
+- restitution: within 0.3 % (bounces made the loss bumpy until the contact sub-steps, see below)
 - skip the camera calibration and friction / pendulum length come out 2–6 % off; a ruler in the shot gets
   that down to ~0.2 %, a checkerboard to the noise level ([calibration report](docs/results/calibration.md))
 - **predicting a clip it never saw**: calibrate on two clips, predict a third started differently. off by
@@ -44,6 +46,8 @@ middle: sim with default parameters, right: sim after calibration.
 - **with feedback**: pushing the block onto a mark in two pushes (look where it stopped, push the rest), the
   calibrated sim lands 98 % of marks within 2 cm (0.65 cm mean, as good as the true physics). the default sim
   needs to learn its friction error from the first push to get to 2.6 cm ([feedback report](docs/results/feedback_policy.md))
+- **everything in one table**: [benchmark](docs/results/benchmark.md), and a [project page](docs/index.html)
+  (serve the `docs/` folder with GitHub Pages)
 - [synthetic end-to-end table](docs/results/synthetic_e2e.md) · [identifiability report](docs/results/identifiability.md) ·
   [optimizer comparison](docs/results/optimizers.md) · [what we learned](docs/results/README.md)
 
@@ -90,6 +94,7 @@ python experiments/heldout_validation.py    # ~35 min on a laptop CPU
 python experiments/policy_transfer.py       # ~7 min
 python experiments/feedback_policy.py       # ~2 min
 MUJOCO_GL=egl python experiments/plain_tracking.py
+python experiments/benchmark.py             # benchmark.md + docs/index.html from the reports above
 ```
 
 ## status

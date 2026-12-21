@@ -84,6 +84,10 @@ def test_markdown_and_page_show_the_numbers(results):
     s, t = scene_rows(results), task_rows(results)
     md = benchmark_markdown(s, t)
     assert "| sliding block | friction, initial_velocity | 0.30 | 0.10 | 2.0 % (friction) | 31 / 0.33 / 0.15 |" in md
+    assert "| 2-link arm | kp | 0.40 | 0.20 | 4.0 % (kp) | not run |" in md
+    small = scene_rows(results)[0]
+    small.worst_err_pct = 0.024
+    assert "| 0.02 % (friction) |" in benchmark_markdown([small], t)
     assert "not run" in md and "| push a block to a distance | 22 cm | 0.6 cm | 0.016 cm |" in md
     page = project_page(s, t, ["media/e2e_sliding_block.gif"])
     assert page.startswith("<!DOCTYPE html>") and page.rstrip().endswith("</html>")

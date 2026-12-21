@@ -133,6 +133,10 @@ def _g(x: float) -> str:
     return f"{x:.2g}" if x < 10 else f"{x:.0f}"
 
 
+def _pct(x: float) -> str:
+    return f"{x:.2f} %" if x < 1 else f"{x:.1f} %"
+
+
 def benchmark_markdown(scenes: list[SceneRow], tasks: list[TaskRow]) -> str:
     lines = [
         "# Benchmark (synthetic videos)",
@@ -152,7 +156,7 @@ def benchmark_markdown(scenes: list[SceneRow], tasks: list[TaskRow]) -> str:
         )
         lines.append(
             f"| {SCENE_LABELS.get(s.scene, s.scene)} | {', '.join(s.fitted)} | {s.track_err_px:.2f} | "
-            f"{s.rmse_px:.2f} | {s.worst_err_pct:.1f} % ({s.worst_param}) | {held} |"
+            f"{s.rmse_px:.2f} | {_pct(s.worst_err_pct)} ({s.worst_param}) | {held} |"
         )
     lines += [
         "",
@@ -198,7 +202,7 @@ def project_page(scenes: list[SceneRow], tasks: list[TaskRow], gifs: list[str]) 
         [
             [
                 SCENE_LABELS.get(s.scene, s.scene),
-                f"{s.worst_err_pct:.1f} % ({s.worst_param})",
+                f"{_pct(s.worst_err_pct)} ({s.worst_param})",
                 f"{_g(s.heldout_cm['default'])} cm" if s.heldout_cm else "not run",
                 f"{_g(s.heldout_cm['calibrated'])} cm" if s.heldout_cm else "not run",
             ]

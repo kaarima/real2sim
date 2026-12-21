@@ -4,6 +4,7 @@ All numbers come from scripts in `experiments/` and are reproducible on a laptop
 
 | report | what it answers |
 |---|---|
+| [benchmark.md](benchmark.md) | all of the below in one table (built from the other reports) |
 | [identifiability.md](identifiability.md) | from a clean-ish 3D track (2 mm noise), which parameters can be recovered at all? |
 | [optimizers.md](optimizers.md) | CMA-ES vs. finite-difference Levenberg-Marquardt vs. finite-difference Adam at equal rollout budget |
 | [synthetic_e2e.md](synthetic_e2e.md) | full pipeline on rendered videos: render → colour tracking → calibration |
@@ -44,8 +45,9 @@ All numbers come from scripts in `experiments/` and are reproducible on a laptop
    default; LM is a good final polish.
 5. **End-to-end on rendered video** (320×240, 30 fps): the NumPy colour tracker is within
    0.6 px of the true projection, fits reach 0.1–0.25 px RMSE, and friction, rolling
-   resistance, pendulum length and damping come back within 0.4 %. Restitution comes back
-   within ~3 %: several bounce sequences fit the 30 fps track equally well. The arm (with one
+   resistance, pendulum length and damping come back within 0.4 %. Restitution came back
+   within ~3 % before the contact sub-steps (several bounce sequences fit the 30 fps
+   track equally well); with them, within 0.24 % (rerun Dec 21). The arm (with one
    mass known) is off by ~5 % along its remaining near-symmetric direction, which the
    posterior correctly flags as poorly identified.
 6. **A subtle bug worth sharing:** after `mj_step`, MuJoCo's `site_xpos` still describes the

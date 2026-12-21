@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>real2sim: calibrate a physics simulator from a phone video</title>
+<style>
+  body { font: 16px/1.55 system-ui, sans-serif; max-width: 960px; margin: 2rem auto; padding: 0 1rem; color: #222; }
+  h1 { font-size: 1.9rem; margin-bottom: .2rem; }
+  .lead { color: #555; margin-top: 0; }
+  figure { margin: 1.2rem 0; }
+  figure img { max-width: 100%; border: 1px solid #ddd; border-radius: 4px; }
+  figcaption { font-size: .9rem; color: #666; }
+  table { border-collapse: collapse; width: 100%; margin: .8rem 0 1.4rem; font-size: .95rem; }
+  th, td { border-bottom: 1px solid #e3e3e3; padding: .4rem .6rem; text-align: left; }
+  th { background: #f6f6f6; }
+  ol li { margin-bottom: .3rem; }
+  a { color: #0b63c5; }
+</style>
+</head>
+<body>
+<h1>real2sim</h1>
+<p class="lead">Film a thing with your phone; the simulator learns how it moves.</p>
+<p>real2sim tunes a MuJoCo model (friction, bounciness, damping, motor gains) until the simulation moves
+like an ordinary video. Every core part is written from scratch in NumPy: trackers, camera calibration,
+CMA-ES, the uncertainty estimate.</p>
+<ol>
+  <li><b>Calibrate the phone</b> with a printed checkerboard.</li>
+  <li><b>Track</b> the object: a red marker, background subtraction for plain objects, or a learned appearance model.</li>
+  <li><b>Simulate</b> a parameterized scene with guessed physics.</li>
+  <li><b>Compare</b> the simulated and tracked motion in pixels.</li>
+  <li><b>Optimize</b> the physics with CMA-ES, then estimate how sure the fit is.</li>
+</ol>
+<h2>Side by side</h2>
+<p>Left: rendered video with the tracked point. Middle: the simulator with default physics.
+Right: the simulator after calibration.</p>
+<figure><img src="media/e2e_bouncing_ball.gif" alt="e2e_bouncing_ball" loading="lazy"><figcaption>bouncing ball</figcaption></figure>
+<figure><img src="media/e2e_sliding_block.gif" alt="e2e_sliding_block" loading="lazy"><figcaption>sliding block</figcaption></figure>
+<figure><img src="media/e2e_pendulum.gif" alt="e2e_pendulum" loading="lazy"><figcaption>pendulum</figcaption></figure>
+<figure><img src="media/e2e_rolling_cylinder.gif" alt="e2e_rolling_cylinder" loading="lazy"><figcaption>rolling cylinder</figcaption></figure>
+<figure><img src="media/e2e_two_link_arm.gif" alt="e2e_two_link_arm" loading="lazy"><figcaption>2-link arm</figcaption></figure>
+<h2>How close does it get?</h2>
+<p>Synthetic videos with hidden physics. "Held-out clip": calibrated on two clips, then predicting a third
+that was started differently.</p>
+<table><thead><tr><th>scene</th><th>worst parameter error</th><th>held-out clip, default sim</th><th>held-out clip, calibrated sim</th></tr></thead><tbody><tr><td>sliding block</td><td>0.02 % (friction)</td><td>31 cm</td><td>0.33 cm</td></tr><tr><td>bouncing ball</td><td>0.24 % (restitution)</td><td>15 cm</td><td>0.2 cm</td></tr><tr><td>rolling cylinder</td><td>0.01 % (rolling_friction)</td><td>21 cm</td><td>0.47 cm</td></tr><tr><td>pendulum</td><td>0.11 % (damping)</td><td>14 cm</td><td>0.054 cm</td></tr><tr><td>2-link arm</td><td>5.2 % (mass2)</td><td>not run</td><td>not run</td></tr></tbody></table>
+<h2>Is the calibrated sim useful?</h2>
+<p>A policy learned only in simulation, then run in the "real" world. Mean miss:</p>
+<table><thead><tr><th>task</th><th>policy from default sim</th><th>policy from calibrated sim</th></tr></thead><tbody><tr><td>push a block to a distance</td><td>22 cm</td><td>0.6 cm</td></tr><tr><td>drop a ball to a bounce height</td><td>9.7 cm</td><td>0.1 cm</td></tr></tbody></table>
+<p>Real phone videos are next. Code, reports and the capture guide:
+<a href="https://github.com/kaarima/real2sim">github.com/kaarima/real2sim</a>
+(<a href="https://github.com/kaarima/real2sim/blob/main/docs/results/benchmark.md">full benchmark</a>,
+<a href="https://github.com/kaarima/real2sim/blob/main/docs/capture_guide.md">capture guide</a>).</p>
+</body>
+</html>
