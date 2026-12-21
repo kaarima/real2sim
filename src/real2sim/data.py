@@ -27,6 +27,7 @@ class ClipMeta:
     point: list[float] | None = None  # (u, v) of the point to track in frame 0: no marker, learned tracker
     patch: int = 48  # learned tracker's patch side, px (the object should fill a good part of it)
     tracker: str | None = None  # "marker", "appearance" or "background"; None: appearance if point, else marker
+    downscale: int | None = None  # shrink frames by this factor while reading; None: only if the clip won't fit in memory
     notes: str = ""
 
     def validate(self) -> None:
@@ -49,6 +50,8 @@ class ClipMeta:
             raise ValueError("point must be [u, v] (pixels in the first frame)")
         if self.tracker not in (None, *TRACKERS):
             raise ValueError(f"tracker must be one of {TRACKERS}, got {self.tracker!r}")
+        if self.downscale is not None and (not isinstance(self.downscale, int) or self.downscale < 1):
+            raise ValueError("downscale must be a whole number >= 1")
         if self.tracker == "appearance" and self.point is None:
             raise ValueError('tracker "appearance" needs "point": the pixel to follow in frame 0')
 
@@ -92,13 +95,32 @@ class Clip:
         folder = Path(folder)
         return cls(path=folder, meta=ClipMeta.load(folder / "clip.json"))
 
+    def read_factor(self) -> int:
+        """How much the frames are shrunk while reading: ``downscale`` from clip.json,
+        else the smallest factor that fits the clip in memory (1 for short clips)."""
+        from .tracking import choose_factor, video_info
+
+        if self.meta.downscale is not None:
+            return self.meta.downscale
+        n, w, h, _ = video_info(self.video)
+        if self.meta.end_frame is not None:
+            n = min(n, self.meta.end_frame)
+        return choose_factor(n, w, h)
+
+    def size(self) -> tuple[int, int]:
+        """(width, height) of the video file, full size."""
+        from .tracking import video_info
+
+        return video_info(self.video)[1:3]
+
     def frames(self):
         """RGB frames from ``start_frame`` (or the first frame when it is not set) to
-        ``end_frame``, and the clip's fps."""
+        ``end_frame``, the clip's fps and the factor they were shrunk by."""
         from .tracking import read_video
 
-        frames, _ = read_video(self.video, max_frames=self.meta.end_frame)
-        return frames[self.meta.start_frame or 0 :], self.meta.fps
+        factor = self.read_factor()
+        frames, _ = read_video(self.video, max_frames=self.meta.end_frame, factor=factor)
+        return frames[self.meta.start_frame or 0 :], self.meta.fps, factor
 
 
 def find_clips(root: str | Path) -> list[Clip]:

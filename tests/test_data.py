@@ -25,8 +25,15 @@ def test_frames_are_trimmed_to_start_frame(tmp_path):
     ClipMeta(scene="sliding_block", fps=30, free=["friction"], start_frame=3, end_frame=8).save(clip_dir / "clip.json")
     write_video(np.zeros((10, 32, 48, 3), np.uint8), clip_dir / "video.mp4", fps=30)
     clip = find_clips(tmp_path)[0]
-    frames, fps = clip.frames()
-    assert frames.shape[0] == 5 and fps == 30
+    frames, fps, factor = clip.frames()
+    assert frames.shape[0] == 5 and fps == 30 and factor == 1
+
+
+def test_downscale_must_be_a_whole_number(tmp_path):
+    with pytest.raises(ValueError, match="downscale"):
+        ClipMeta(scene="sliding_block", fps=30, free=["friction"], downscale=0).save(tmp_path / "clip.json")
+    ClipMeta(scene="sliding_block", fps=30, free=["friction"], downscale=2).save(tmp_path / "clip.json")
+    assert ClipMeta.load(tmp_path / "clip.json").downscale == 2
 
 
 @pytest.mark.parametrize(

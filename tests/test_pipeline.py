@@ -218,3 +218,20 @@ def test_run_clip_tracks_a_plain_object_by_background_subtraction(tmp_path):
     assert res.detected and res.release_frame == REST - 1
     assert res.calibration.params["friction"] == pytest.approx(0.5, rel=0.03)
     assert res.calibration.params["initial_velocity"] == pytest.approx(2.4, rel=0.03)
+
+
+def test_downscaled_clip_gives_the_same_fit_in_full_size_pixels(tmp_path):
+    """clip.json's ``downscale`` shrinks the frames while reading; the track is scaled
+    back, so the fit sees full-size pixels and matches the camera's image size."""
+    pytest.importorskip("cv2")
+    from real2sim.pipeline import run_clip
+
+    folder = tmp_path / "s1" / "slide_small"
+    _draw_clip(folder, {"friction": 0.5, "initial_velocity": 2.4}, radius=7)
+    ClipMeta(scene="sliding_block", fps=FPS, free=["friction", "initial_velocity"], downscale=2).save(
+        folder / "clip.json"
+    )
+    res = run_clip(folder, get_scene("sliding_block").default_camera, max_evals=400)
+    assert res.detected and res.release_frame == REST - 1
+    assert res.calibration.params["friction"] == pytest.approx(0.5, rel=0.03)
+    assert res.calibration.rmse_px < 1.0

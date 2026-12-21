@@ -92,9 +92,15 @@ def check_track(
     max_brightness: float = 0.05,
     min_object_px: float = 30.0,
     border_px: float = 3.0,
+    factor: int = 1,
 ) -> ClipReport:
-    """Report on ``frames`` tracked as ``track`` (see the module docstring)."""
+    """Report on ``frames`` tracked as ``track`` (see the module docstring).
+
+    ``frames`` may be shrunk by ``factor`` while ``track`` is in full-size pixels (as
+    :func:`~real2sim.pipeline.track_frames` returns it); sizes and shifts are reported
+    in full-size pixels."""
     n, h, w = frames.shape[:3]
+    h, w = h * factor, w * factor
     warnings: list[str] = []
     if file_fps is not None and file_fps > 0 and abs(file_fps - fps) > 0.02 * fps:
         warnings.append(
@@ -122,7 +128,7 @@ def check_track(
     ):
         warnings.append("the object reaches the edge of the image; move the phone back or zoom out")
     first, last = to_gray(frames[0]), to_gray(frames[-1])
-    shift = float(np.linalg.norm(phase_shift(first, last)))
+    shift = factor * float(np.linalg.norm(phase_shift(first, last)))
     if shift > max_shift_px:
         warnings.append(f"the phone moved ({shift:.1f} px between first and last frame); use a tripod")
     bright = float(last.mean() / max(first.mean(), 1e-6) - 1.0)
@@ -147,11 +153,12 @@ def check_clip(folder: str | Path, write_png: bool = True) -> ClipReport:
 
     clip = Clip.open(folder)
     meta = clip.meta
-    frames, file_fps = read_video(clip.video, max_frames=meta.end_frame)
-    track = track_frames(frames, meta)
-    report = check_track(frames, meta.fps, track, meta.tracker_name, file_fps, meta.start_frame)
+    factor = clip.read_factor()
+    frames, file_fps = read_video(clip.video, max_frames=meta.end_frame, factor=factor)
+    track = track_frames(frames, meta, factor)
+    report = check_track(frames, meta.fps, track, meta.tracker_name, file_fps, meta.start_frame, factor=factor)
     if write_png:
-        overlay(frames, track, report).save(Path(folder) / "check.png")
+        overlay(frames, track.scaled(1 / factor), report).save(Path(folder) / "check.png")
     return report
 
 

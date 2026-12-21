@@ -8,8 +8,10 @@ of fiddling later.
 
 - A phone that can record **60 fps** (120/240 fps slow-motion is even better for
   bounces). Lock exposure/focus (long-press on the subject in most camera apps).
-  720p is plenty (the trackers are sub-pixel), and the whole clip is loaded into memory:
-  5 s at 1080p and 120 fps is ~3.7 GB, at 720p ~1.7 GB. Keep clips short.
+  720p is plenty (the trackers are sub-pixel). Clips are read into memory; one that
+  wouldn't fit in ~1.5 GB (5 s at 1080p and 120 fps is ~3.7 GB) is shrunk while reading
+  (by 2 for that one) and the track scaled back to full-size pixels. Set `"downscale"`
+  in `clip.json` to choose the factor yourself. Short clips are still easier to check.
 - A **tripod or a stack of books**. The phone must not move during a clip.
 - **Red marker** (optional, see *Which tracker* below): a 1–2 cm dot of matte red tape
   or paper (glossy tape reflects the light and turns white). Nothing else red in view
@@ -135,6 +137,7 @@ detection picks the wrong frame.
 No marker on the object? Use `"tracker": "background"` for a ball or a bob, or
 `"point": [u, v]` (the pixel of the tracked point in the first frame) for a textured
 box: see *Which tracker* above. `"patch"` changes the appearance tracker's patch size.
+`"point"` and `"patch"` are always in full-size pixels, also with `"downscale"`.
 A rolling can is the one case neither handles yet: they follow the can, not a point on
 its rim; use the marker. Leave `scale_m_per_px` empty when a checkerboard
 calibration exists. Give every clip of the same object the same `object` name: with

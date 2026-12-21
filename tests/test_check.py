@@ -100,3 +100,20 @@ def test_check_clip_reads_the_folder_and_writes_check_png(tmp_path):
     assert rep.ok, rep.warnings
     assert rep.release_frame == 19
     assert (folder / "check.png").exists()
+
+
+def test_check_clip_on_a_downscaled_read_reports_full_size_pixels(tmp_path):
+    pytest.importorskip("cv2")
+    from real2sim.check import check_clip
+    from real2sim.data import ClipMeta
+    from real2sim.tracking import write_video
+
+    folder = tmp_path / "slide_02"
+    folder.mkdir()
+    frames = _clip()
+    write_video(frames, folder / "video.mp4", FPS)
+    ClipMeta(scene="sliding_block", fps=FPS, free=["friction"], downscale=2).save(folder / "clip.json")
+    rep = check_clip(folder)
+    assert rep.ok, rep.warnings
+    assert rep.release_frame == 19
+    assert rep.size == (frames.shape[2], frames.shape[1])
