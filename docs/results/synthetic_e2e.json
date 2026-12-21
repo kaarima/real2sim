@@ -1,0 +1,155 @@
+[
+ {
+  "scene": "sliding_block",
+  "truth": {
+   "friction": 0.55,
+   "initial_velocity": 2.6
+  },
+  "estimate": {
+   "friction": 0.5501093826715296,
+   "initial_velocity": 2.6000461725121164
+  },
+  "interval": {
+   "friction": [
+    0.5492352383169133,
+    0.5509849182849353
+   ],
+   "initial_velocity": [
+    2.5980527291285456,
+    2.6020396158956873
+   ]
+  },
+  "rmse_px": 0.09394604227664743,
+  "track_err_px": 0.25747370218524995,
+  "found": 1.0,
+  "evals": 2628,
+  "seconds": 10.32306456565857,
+  "gif": "docs/media/e2e_sliding_block.gif"
+ },
+ {
+  "scene": "bouncing_ball",
+  "truth": {
+   "restitution": 0.55,
+   "drop_height": 1.0,
+   "lateral_velocity": 0.5
+  },
+  "estimate": {
+   "restitution": 0.551296959481284,
+   "drop_height": 1.0006043673780884,
+   "lateral_velocity": 0.5002452503607397
+  },
+  "interval": {
+   "restitution": [
+    0.5510985357981242,
+    0.5514953831644438
+   ],
+   "drop_height": [
+    1.000366410486048,
+    1.000842324270129
+   ],
+   "lateral_velocity": [
+    0.5001153267403609,
+    0.5003751739811186
+   ]
+  },
+  "rmse_px": 0.07930383739327806,
+  "track_err_px": 0.3523332786439493,
+  "found": 1.0,
+  "evals": 5845,
+  "seconds": 198.18013262748718,
+  "gif": "docs/media/e2e_bouncing_ball.gif"
+ },
+ {
+  "scene": "rolling_cylinder",
+  "truth": {
+   "rolling_friction": 0.005,
+   "initial_velocity": 1.4
+  },
+  "estimate": {
+   "rolling_friction": 0.004999461607341263,
+   "initial_velocity": 1.399909199524778
+  },
+  "interval": {
+   "rolling_friction": [
+    0.004991706997953596,
+    0.005007228263503067
+   ],
+   "initial_velocity": [
+    1.3991194114316645,
+    1.4006989876178917
+   ]
+  },
+  "rmse_px": 0.14614723941385346,
+  "track_err_px": 0.3700065291006894,
+  "found": 1.0,
+  "evals": 2556,
+  "seconds": 15.40814757347107,
+  "gif": "docs/media/e2e_rolling_cylinder.gif"
+ },
+ {
+  "scene": "pendulum",
+  "truth": {
+   "length": 0.45,
+   "damping": 0.15,
+   "initial_angle": 1.3
+  },
+  "estimate": {
+   "length": 0.4501986672925641,
+   "damping": 0.1498388365284859,
+   "initial_angle": 1.2996021100809756
+  },
+  "interval": {
+   "length": [
+    0.4501379163403407,
+    0.45025941824478743
+   ],
+   "damping": [
+    0.14973750755666668,
+    0.14994023407070342
+   ],
+   "initial_angle": [
+    1.2990863569588365,
+    1.3001178632031147
+   ]
+  },
+  "rmse_px": 0.0815854666406315,
+  "track_err_px": 0.2983770696354492,
+  "found": 1.0,
+  "evals": 2646,
+  "seconds": 20.686129331588745,
+  "gif": "docs/media/e2e_pendulum.gif"
+ },
+ {
+  "scene": "two_link_arm",
+  "truth": {
+   "mass2": 0.6,
+   "damping": 0.2,
+   "kp": 25.0
+  },
+  "estimate": {
+   "mass2": 0.6312293644337602,
+   "damping": 0.20926019029060872,
+   "kp": 26.189755909860228
+  },
+  "interval": {
+   "mass2": [
+    0.024955247923347752,
+    15.96660196473803
+   ],
+   "damping": [
+    0.014272066357422286,
+    3.0682191452738428
+   ],
+   "kp": [
+    1.3051563247396796,
+    525.5334565036611
+   ]
+  },
+  "rmse_px": 0.23806303285754515,
+  "track_err_px": 0.5662295846341725,
+  "found": 1.0,
+  "evals": 3339,
+  "seconds": 25.25480031967163,
+  "gif": "docs/media/e2e_two_link_arm.gif"
+ }
+]

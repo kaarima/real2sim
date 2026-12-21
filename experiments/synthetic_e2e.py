@@ -6,6 +6,7 @@ tracked with the NumPy colour tracker and CMA-ES fits the free parameters to the
 pixel track. Writes
 
 * docs/results/synthetic_e2e.md   (table)
+* docs/results/synthetic_e2e.json (the same numbers as JSON)
 * docs/media/e2e_<scene>.gif       (video | default sim | calibrated sim)
 
 Usage:  MUJOCO_GL=egl python experiments/synthetic_e2e.py [--scenes ...]
@@ -14,6 +15,7 @@ Usage:  MUJOCO_GL=egl python experiments/synthetic_e2e.py [--scenes ...]
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import time
 from pathlib import Path
@@ -111,7 +113,8 @@ def run(name: str, max_evals: int, gif: bool) -> dict:
                 )
             )
         tiles = np.stack(tiles)
-        path = save_gif(tiles, ROOT / "docs" / "media" / f"e2e_{name}.gif", fps=FPS, every=2)
+        every = 2 if duration <= 2.0 else 3  # keep every GIF under ~1.5 MB
+        path = save_gif(tiles, ROOT / "docs" / "media" / f"e2e_{name}.gif", fps=FPS, every=every)
         row["gif"] = str(path.relative_to(ROOT))
     return row
 
@@ -167,7 +170,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--scenes", nargs="*", default=list(CASES))
     ap.add_argument("--max-evals", type=int, default=1200)
-    ap.add_argument("--gif", nargs="*", default=["sliding_block", "bouncing_ball", "two_link_arm"])
+    ap.add_argument("--gif", nargs="*", default=list(CASES))
     args = ap.parse_args()
     rows = []
     for name in args.scenes:
@@ -177,6 +180,7 @@ def main():
     out = ROOT / "docs" / "results"
     out.mkdir(parents=True, exist_ok=True)
     write_table(rows, out / "synthetic_e2e.md")
+    (out / "synthetic_e2e.json").write_text(json.dumps(rows, indent=1, default=float) + "\n")
 
 
 if __name__ == "__main__":

@@ -11,9 +11,9 @@ from the centre of the parameter box. The ball uses a horizon curriculum
 |---|---|---|---|---|---|
 | sliding_block | friction | 0.55 | 0.5501 | 0.02 % | [0.5492, 0.551] |
 |  | initial_velocity | 2.6 | 2.6 | 0.00 % | [2.598, 2.602] |
-| bouncing_ball | restitution | 0.55 | 0.5345 | 2.81 % | [0.5342, 0.5348] |
-|  | drop_height | 1 | 1.001 | 0.12 % | [1.001, 1.001] |
-|  | lateral_velocity | 0.5 | 0.5001 | 0.02 % | [0.4999, 0.5003] |
+| bouncing_ball | restitution | 0.55 | 0.5513 | 0.24 % | [0.5511, 0.5515] |
+|  | drop_height | 1 | 1.001 | 0.06 % | [1, 1.001] |
+|  | lateral_velocity | 0.5 | 0.5002 | 0.05 % | [0.5001, 0.5004] |
 | rolling_cylinder | rolling_friction | 0.005 | 0.004999 | 0.01 % | [0.004992, 0.005007] |
 |  | initial_velocity | 1.4 | 1.4 | 0.01 % | [1.399, 1.401] |
 | pendulum | length | 0.45 | 0.4502 | 0.04 % | [0.4501, 0.4503] |
@@ -25,17 +25,19 @@ from the centre of the parameter box. The ball uses a horizon curriculum
 
 | scene | fit RMSE [px] | max tracker error [px] | frames tracked | rollouts | time [s] |
 |---|---|---|---|---|---|
-| sliding_block | 0.09 | 0.26 | 100 % | 2628 | 9 |
-| bouncing_ball | 0.09 | 0.32 | 100 % | 6020 | 53 |
-| rolling_cylinder | 0.15 | 0.37 | 100 % | 2556 | 13 |
-| pendulum | 0.08 | 0.30 | 100 % | 2646 | 17 |
-| two_link_arm | 0.24 | 0.57 | 100 % | 3339 | 20 |
+| sliding_block | 0.09 | 0.26 | 100 % | 2628 | 10 |
+| bouncing_ball | 0.08 | 0.35 | 100 % | 5845 | 198 |
+| rolling_cylinder | 0.15 | 0.37 | 100 % | 2556 | 15 |
+| pendulum | 0.08 | 0.30 | 100 % | 2646 | 21 |
+| two_link_arm | 0.24 | 0.57 | 100 % | 3339 | 25 |
 
 Left: rendered video with the tracked marker (green). Middle: simulation with
 default parameters. Right: simulation with the calibrated parameters.
 
 ![sliding_block](../media/e2e_sliding_block.gif)
 ![bouncing_ball](../media/e2e_bouncing_ball.gif)
+![rolling_cylinder](../media/e2e_rolling_cylinder.gif)
+![pendulum](../media/e2e_pendulum.gif)
 ![two_link_arm](../media/e2e_two_link_arm.gif)
 
 Note: the Laplace interval only accounts for random tracking noise. Systematic
