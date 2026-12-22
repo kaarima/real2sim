@@ -152,13 +152,15 @@ script named in its caption; Section 7 lists the commands.
 From a 3D track with 2 mm noise, CMA-ES fits all parameters of a scene at once
 ([identifiability report](../results/identifiability.md)). The global mass scale is
 unobservable in every scene: the block and the cylinder decelerate independently of
-their mass, the pendulum only sees damping and dry friction relative to its mass, and
-scaling all masses, joint damping and servo gain of the arm by one factor leaves its
-motion unchanged. The smallest relative Hessian eigenvalue is {{eig sliding_block}} for
-the sliding block and {{eig pendulum}} for the pendulum. For the arm it is
-{{eig two_link_arm}}, although doubling all four of its parameters changes the simulated
-track by 4e-16 m: the direction is exactly flat, and what remains is finite-difference
-noise. A threshold well above zero is needed to call a direction unidentified. Along these directions the Laplace interval falls back to the prior range and still
+their mass, the ball only feels its air drag divided by its mass, the pendulum only sees
+damping and dry friction relative to its mass, and scaling all masses, joint damping and
+servo gain of the arm by one factor leaves its motion unchanged. The smallest relative
+Hessian eigenvalue is {{eig sliding_block}} for the sliding block and {{eig pendulum}}
+for the pendulum. For the ball and the arm it is only {{eig bouncing_ball}} and
+{{eig two_link_arm}}, although doubling the ball's mass and drag, or all four arm
+parameters, changes the simulated track by 5e-16 m: those directions are exactly flat,
+and what remains is finite-difference noise from the contacts and the servos. A
+threshold well above zero is needed to call a direction unidentified. Along these directions the Laplace interval falls back to the prior range and still
 covers the truth. The practical rule: weigh one object, or measure one gain, and fix it.
 
 ![identifiability](../results/identifiability.png)
@@ -299,9 +301,10 @@ worlds from ice to rubber, is not even monotone in the target distance.
   motion blur, no rolling shutter and no stabilisation. The first real session is
   planned (Section 6.1).
 - **Intervals model random noise only.** Systematic errors (marker shading, lens model,
-  camera pose) bias the estimate without widening the Laplace interval, and on bounces
-  the rugged loss made the intervals overconfident (measured before the contact
-  sub-steps; not rechecked).
+  camera pose) bias the estimate without widening the Laplace interval. Before the
+  contact sub-steps the rugged loss on bounces also made them overconfident (the ball's
+  drop height was covered in 2 of 3 seeds); since then every ±2σ interval in the
+  identifiability study covers the truth, but over only three seeds.
 - **Contact models.** The ball and block use MuJoCo's soft contacts with one friction
   coefficient; a real book on a table may have stick-slip that this model can't show.
 - **Mass.** A video cannot measure it; it must be weighed.

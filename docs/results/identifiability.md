@@ -28,18 +28,18 @@ Sloppiest directions (eigenvalue relative to the stiffest):
 
 | parameter | truth | estimates | median rel. error | ±2σ covers truth |
 |---|---|---|---|---|
-| mass (unidentified) | 0.2 | 0.406, 0.0184, 0.171 | 90.8 % | 100 % |
-| restitution | 0.6 | 0.607, 0.608, 0.614 | 1.3 % | 100 % |
-| drop_height | 1 | 0.999, 0.999, 1 | 0.1 % | 67 % |
-| lateral_velocity | 0.4 | 0.406, 0.403, 0.397 | 0.7 % | 100 % |
-| air_drag (unidentified) | 0.05 | 0.111, 0.0048, 0.0417 | 90.4 % | 100 % |
+| mass (unidentified) | 0.2 | 0.378, 0.0208, 0.0407 | 88.8 % | 100 % |
+| restitution | 0.6 | 0.598, 0.599, 0.6 | 0.2 % | 100 % |
+| drop_height | 1 | 1, 1, 1 | 0.0 % | 100 % |
+| lateral_velocity | 0.4 | 0.399, 0.4, 0.401 | 0.2 % | 100 % |
+| air_drag (unidentified) | 0.05 | 0.0922, 0.00518, 0.0103 | 84.4 % | 100 % |
 
-Fit RMSE per coordinate: 2.16, 2.08, 2.03 mm (noise: 2 mm). Rollouts used: 3008, 3008, 3008.
+Fit RMSE per coordinate: 1.92, 1.97, 1.92 mm (noise: 2 mm). Rollouts used: 3008, 3008, 3008.
 
 Sloppiest directions (eigenvalue relative to the stiffest):
 
-- `3.5e-02`: +1.00 log mass, -0.48 log air_drag
-- `8.5e-02`: +0.38 log mass, +0.10 restitution, +1.00 log air_drag
+- `9.9e-05`: +1.00 log mass, +1.00 log air_drag
+- `1.3e-02`: -0.30 log mass, +1.00 log air_drag
 
 ## rolling_cylinder
 
@@ -60,10 +60,10 @@ Sloppiest directions (eigenvalue relative to the stiffest):
 
 | parameter | truth | estimates | median rel. error | ±2σ covers truth |
 |---|---|---|---|---|
-| mass (unidentified) | 1 | 3.87, 1.62, 4.13 | 286.8 % | 100 % |
+| mass (unidentified) | 1 | 2.46, 1.62, 4.13 | 146.1 % | 100 % |
 | length | 0.6 | 0.6, 0.6, 0.6 | 0.0 % | 100 % |
-| damping (unidentified) | 0.05 | 0.206, 0.0804, 0.219 | 312.7 % | 100 % |
-| frictionloss (unidentified) | 0.01 | 0.000436, 0.0185, 1.01e-05 | 95.6 % | 100 % |
+| damping (unidentified) | 0.05 | 0.131, 0.0804, 0.219 | 162.3 % | 100 % |
+| frictionloss (unidentified) | 0.01 | 0.000548, 0.0185, 1.01e-05 | 94.5 % | 100 % |
 | initial_angle | 1.2 | 1.2, 1.2, 1.2 | 0.0 % | 100 % |
 
 Fit RMSE per coordinate: 1.94, 2.02, 1.93 mm (noise: 2 mm). Rollouts used: 3008, 3008, 3008.

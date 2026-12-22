@@ -22,8 +22,10 @@ All numbers come from scripts in `experiments/` and are reproducible on a laptop
    the sliding block and rolling cylinder decelerate independently of mass, the pendulum only
    sees damping/mass and friction/mass, and for the servo-driven arm scaling *all* masses,
    joint damping and servo gain by the same factor leaves the motion bit-for-bit identical.
-   The Gauss-Newton Hessian finds these directions automatically (relative eigenvalues of
-   1e-8 to 1e-28 at the truth) and the Laplace posterior falls back to the prior range along
+   The ball only feels its air drag divided by its mass. The Gauss-Newton Hessian finds
+   these directions automatically (relative eigenvalues of 1e-8 to 1e-28 at the truth;
+   1e-4 for the ball and the arm, whose directions are just as flat, 5e-16 m change in the
+   track when doubled, but whose finite differences are noisier) and the Laplace posterior falls back to the prior range along
    them, so the ±2σ intervals still cover the truth. Practical consequence: weigh one object
    (or measure one gain) and fix it.
 2. **Viscous vs. dry friction** on the pendulum is nearly degenerate over a 4 s swing:
@@ -127,9 +129,11 @@ All numbers come from scripts in `experiments/` and are reproducible on a laptop
 ## Limitations
 
 - The Laplace intervals model random tracking noise only. Systematic errors (marker shading,
-  lens distortion, wrong camera pose) bias the estimate without widening the interval, and on
-  bounces the rugged loss made the intervals overconfident (measured before the contact
-  sub-steps; not rechecked yet).
+  lens distortion, wrong camera pose) bias the estimate without widening the interval. On
+  bounces the rugged loss made the intervals overconfident before the contact sub-steps
+  (drop height covered in 2 of 3 seeds); rechecked Dec 22, every interval of the
+  identifiability study covers the truth (3 seeds), and the ball's restitution comes back
+  within 0.2 % (was 1.3 %).
 - Camera calibration is tested on rendered checkerboards only (exact lens model, no motion
   blur, perfectly flat board). Real phones also have rolling shutter and video
   stabilisation, which the model does not cover; turn stabilisation off when filming.
