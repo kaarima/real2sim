@@ -2,6 +2,45 @@
 
 Newest entry first. Each entry: what was done, decisions, what's next.
 
+## 2026-12-22
+Done
+- M6: technical report draft, `docs/report/report.md` (~3.8k words): abstract, method
+  (scenes, camera, trackers, fitting, uncertainty), the synthetic study section by
+  section, using the calibrated sim, limitations, the first real session's clip list,
+  commands to reproduce everything, 15 references. The text lives in
+  `docs/report/template.md`; every number is a placeholder (`{{cell heldout.md |
+  Prediction | pendulum | joint A+B}}`, `{{table ...}}`, `{{e2e scene param}}`,
+  `{{eig scene}}`) that `real2sim.techreport` looks up in the result reports, and
+  `experiments/tech_report.py` writes the report. A test fails if the committed report is
+  out of date or links to a missing file.
+- Reran the optimizer comparison with the sub-stepped ball: CMA-ES recovers it from 4/4
+  starts (was 1/4), finite-difference LM from 3/4 (was 2/4). Other scenes unchanged.
+- Reran the identifiability study: ball restitution 0.2 % over three seeds (was 1.3 %),
+  every ±2σ interval covers the truth now (drop height was 2 of 3), so the "intervals
+  overconfident on bounces" limitation is rechecked. The ball's sloppy direction is now
+  exactly mass with air drag.
+- Rendering tests run again here (EGL needed `libegl1`); 206 pass, none skipped.
+
+Decisions
+- The report is generated, not typed: rerunning an experiment then
+  `python experiments/tech_report.py` updates every number, and a renamed column breaks
+  the build instead of leaving a stale figure. Prose that compares with an older run
+  ("1/4 before") is written by hand on purpose.
+- The ball and the arm have relative eigenvalues of 1e-4 along directions that are exactly
+  flat (doubling mass and drag, or all arm parameters, moves the track by 5e-16 m).
+  Kept as a lesson in the report: call a direction unidentified with a threshold well
+  above zero, finite differences through contacts and servos don't reach 1e-20.
+- Markdown, not LaTeX, for now: it renders on GitHub and diffs well. A PDF can come from
+  the same file once the real results are in.
+
+Next
+- M4: the first real session (unchanged list: `calib_checkerboard.mp4`,
+  `board_in_plane.mp4`, `ruler.mp4`, 3 × `drop_*`, 3 × `pendulum_*`, 3 × `slide_*`; check
+  each with `check_session.py`). Then held-out validation on them and their rows in the
+  benchmark, the page and the report (Section 6.1 becomes a results section).
+- Link the report from the project page (`docs/index.html`).
+- A rolling can's rim point without a marker (needs the can's rotation).
+
 ## 2026-12-21
 Done
 - Prep for 1080p phone clips: `read_video(..., factor=s)` shrinks each frame while

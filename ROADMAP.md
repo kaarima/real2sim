@@ -38,4 +38,4 @@ Work top to bottom. Each item ends with code that runs and tests that pass. CPU 
 
 ## M6 – Release
 - [x] Side-by-side GIFs, benchmark table, project page (synthetic: `experiments/benchmark.py` → `docs/results/benchmark.md`, `docs/index.html`; real clips join once recorded)
-- [ ] Technical report
+- [x] Technical report draft (`docs/report/report.md`, numbers filled from `docs/results` by `experiments/tech_report.py`; real clips join once recorded)
