@@ -48,6 +48,8 @@ middle: sim with default parameters, right: sim after calibration.
   needs to learn its friction error from the first push to get to 2.6 cm ([feedback report](docs/results/feedback_policy.md))
 - **everything in one table**: [benchmark](docs/results/benchmark.md), and a [project page](docs/index.html)
   (serve the `docs/` folder with GitHub Pages)
+- **the whole story in one document**: [technical report (draft)](docs/report/report.md): method, every
+  synthetic result, limitations and what the first real session will test
 - [synthetic end-to-end table](docs/results/synthetic_e2e.md) · [identifiability report](docs/results/identifiability.md) ·
   [optimizer comparison](docs/results/optimizers.md) · [what we learned](docs/results/README.md)
 
