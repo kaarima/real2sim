@@ -40,9 +40,11 @@ All numbers come from scripts in `experiments/` and are reproducible on a laptop
    (fit the first 40 % of the track, then 70 %, then all).
 4. **Gradients are fast but fragile.** With finite differences, Levenberg-Marquardt reaches the
    noise floor in ~20–30 rollouts on smooth motions (pendulum, sliding block), roughly 10×
-   faster than CMA-ES, but stalls on contact-rich (rolling cylinder, ball) and sloppy
-   (arm) problems. Plain finite-difference Adam is the worst of both worlds. CMA-ES stays the
-   default; LM is a good final polish.
+   faster than CMA-ES, but stalls on the rolling cylinder (2/4 starts) and the sloppy arm.
+   Plain finite-difference Adam is the worst of both worlds. CMA-ES stays the default; LM
+   is a good final polish. The ball used to be the hardest case for every optimizer (CMA-ES
+   1/4 starts, LM 2/4); with the contact sub-steps its loss is smooth enough that CMA-ES
+   recovers it from 4/4 starts and LM from 3/4 (rerun Dec 22).
 5. **End-to-end on rendered video** (320×240, 30 fps): the NumPy colour tracker is within
    0.6 px of the true projection, fits reach 0.1–0.25 px RMSE, and friction, rolling
    resistance, pendulum length and damping come back within 0.4 %. Restitution came back

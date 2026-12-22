@@ -176,9 +176,15 @@ rollouts from four random starts ([optimizer report](../results/optimizers.md)):
 the loss of the true parameters on the same noisy data (`experiments/optimizer_comparison.py`).*
 
 Levenberg-Marquardt is the fastest on smooth motions (the sliding block, the
-pendulum) and unreliable on contact-rich or sloppy ones; Adam on a finite-difference
-gradient is the worst of both. CMA-ES stays the default, and Levenberg-Marquardt is a
-good final polish.
+pendulum: about 10× fewer rollouts than CMA-ES to reach the noise floor) and unreliable
+on the rolling cylinder and the sloppy arm; Adam on a finite-difference gradient is the
+worst of both. CMA-ES stays the default, and Levenberg-Marquardt is a good final polish.
+The contact sub-steps of Section 4.3 changed the ball from the hardest case to an easy
+one: CMA-ES now recovers it from
+{{cell optimizers.md | Optimizer comparison | bouncing_ball | CMA-ES success}} starts and
+Levenberg-Marquardt from
+{{cell optimizers.md | Optimizer comparison | bouncing_ball | LM (FD) success}}, against
+1/4 and 2/4 before.
 
 ### 4.3 End to end on rendered video
 

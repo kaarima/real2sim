@@ -11,7 +11,7 @@ the truth).
 | scene | CMA-ES success | LM (FD) success | Adam (FD) success | CMA-ES median loss ratio | LM (FD) median loss ratio | Adam (FD) median loss ratio |
 |---|---|---|---|---|---|---|
 | sliding_block | 4/4 | 4/4 | 2/4 | 0.979 | 0.985 | 134 |
-| bouncing_ball | 1/4 | 2/4 | 1/4 | 1.1 | 2.15 | 2.9 |
+| bouncing_ball | 4/4 | 3/4 | 3/4 | 0.988 | 0.99 | 2.63 |
 | rolling_cylinder | 4/4 | 2/4 | 0/4 | 0.986 | 8.32 | 204 |
 | pendulum | 3/4 | 4/4 | 0/4 | 1.02 | 0.997 | 26.7 |
 | two_link_arm | 0/4 | 0/4 | 0/4 | 1.02 | 9.86 | 21.3 |

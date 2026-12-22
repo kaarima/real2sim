@@ -173,7 +173,7 @@ rollouts from four random starts ([optimizer report](../results/optimizers.md)):
 | scene | CMA-ES success | LM (FD) success | Adam (FD) success | CMA-ES median loss ratio | LM (FD) median loss ratio | Adam (FD) median loss ratio |
 |---|---|---|---|---|---|---|
 | sliding_block | 4/4 | 4/4 | 2/4 | 0.979 | 0.985 | 134 |
-| bouncing_ball | 1/4 | 2/4 | 1/4 | 1.1 | 2.15 | 2.9 |
+| bouncing_ball | 4/4 | 3/4 | 3/4 | 0.988 | 0.99 | 2.63 |
 | rolling_cylinder | 4/4 | 2/4 | 0/4 | 0.986 | 8.32 | 204 |
 | pendulum | 3/4 | 4/4 | 0/4 | 1.02 | 0.997 | 26.7 |
 | two_link_arm | 0/4 | 0/4 | 0/4 | 1.02 | 9.86 | 21.3 |
@@ -182,9 +182,15 @@ rollouts from four random starts ([optimizer report](../results/optimizers.md)):
 the loss of the true parameters on the same noisy data (`experiments/optimizer_comparison.py`).*
 
 Levenberg-Marquardt is the fastest on smooth motions (the sliding block, the
-pendulum) and unreliable on contact-rich or sloppy ones; Adam on a finite-difference
-gradient is the worst of both. CMA-ES stays the default, and Levenberg-Marquardt is a
-good final polish.
+pendulum: about 10× fewer rollouts than CMA-ES to reach the noise floor) and unreliable
+on the rolling cylinder and the sloppy arm; Adam on a finite-difference gradient is the
+worst of both. CMA-ES stays the default, and Levenberg-Marquardt is a good final polish.
+The contact sub-steps of Section 4.3 changed the ball from the hardest case to an easy
+one: CMA-ES now recovers it from
+4/4 starts and
+Levenberg-Marquardt from
+3/4, against
+1/4 and 2/4 before.
 
 ### 4.3 End to end on rendered video
 
