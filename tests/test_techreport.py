@@ -1,8 +1,14 @@
 import json
+import subprocess
+import sys
+from pathlib import Path
+
 import pytest
 
 from real2sim.report import find_table
 from real2sim.techreport import broken_links, fill, find_row, table_markdown
+
+ROOT = Path(__file__).resolve().parents[1]
 
 HELD = """# Held-out
 
@@ -101,3 +107,10 @@ def test_broken_links(tmp_path):
     md = "[ok](a.md) [anchor](a.md#top) ![img](missing.png) [web](https://x.org) [here](#sec) [bad](b.md)"
     assert broken_links(md, tmp_path) == ["missing.png", "b.md"]
 
+
+def test_report_up_to_date():
+    """The committed report is what the template and the committed results give."""
+    out = subprocess.run(
+        [sys.executable, str(ROOT / "experiments" / "tech_report.py"), "--check"], capture_output=True, text=True, check=False
+    )
+    assert out.returncode == 0, out.stdout + out.stderr
