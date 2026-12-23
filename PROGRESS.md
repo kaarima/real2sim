@@ -2,6 +2,42 @@
 
 Newest entry first. Each entry: what was done, decisions, what's next.
 
+## 2026-12-23
+Done
+- A plain rolling can, no marker: scenes can offer more than one point to track
+  (`Scene.targets`); the rolling cylinder has `"center"` (middle of its axis) next to the
+  rim `"marker"`. `rollout`, `Problem`, `synthetic_video` and the pipeline take a
+  `target`; `clip.json` takes `"target": "center"` with `"tracker": "background"`.
+- Plain-tracking study with the can (marker painted blue): background subtraction lands
+  0.36 px (0.47 max) from the can's centre, rolling resistance 0.3 % off (red rim
+  marker 0.0 %); the appearance tracker loses it (24 % found). The other rows of the
+  study came out identical to the Dec 20 run.
+- Project page links the technical report; a test checks that every GitHub link on the
+  committed page names a file that exists.
+- Capture guide, README, findings and report updated (report numbers from the table).
+  212 tests pass, none skipped.
+
+Decisions
+- Fit the plain can at its centre instead of estimating its rotation from the image.
+  The middle of a cylinder's silhouette is the projection of its centre under an affine
+  view (the cylinder is point-symmetric, and affine maps keep that): 0.4 px from the
+  centre, 2.4 px from the end cap's middle on a rendered can. No texture or extra
+  tracker needed.
+- What the centre loses: rotation. In MuJoCo's soft contact the simulated can turns
+  ~6 % slower than it rolls at rolling resistance 0.004 m (2.6 mm of creep over 4 m at
+  0.0002 m). The marker sees that, the centre doesn't. A real can on a smooth board can
+  slip too, so the guide keeps the marker for that case.
+- The default target stays the marker everywhere, so every older clip and report is
+  unchanged.
+
+Next
+- M4: the first real session (same list: `calib_checkerboard.mp4`, `board_in_plane.mp4`,
+  `ruler.mp4`, 3 × `drop_*`, 3 × `pendulum_*`, 3 × `slide_*`; optional 3 × `roll_*` with a
+  plain can now; check each with `check_session.py`).
+- Inclined board: the guide lets `roll_*` and `slide_*` use a slope and asks for its
+  angle, but the scenes only have a flat floor. Add an `incline` parameter (known, from
+  the guide's measurement), with tests.
+
 ## 2026-12-22
 Done
 - M6: technical report draft, `docs/report/report.md` (~3.8k words): abstract, method

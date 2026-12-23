@@ -18,7 +18,7 @@ Work top to bottom. Each item ends with code that runs and tests that pass. CPU 
 - [x] Simple colour/marker tracker (OpenCV) for controlled videos
 - [x] Camera calibration from a checkerboard / known object size
 - [x] Learned tracker option: MOSSE correlation filter learned from the first frame (`clip.json` `point`)
-- [x] Small or plain objects without a marker: background subtraction (`"tracker": "background"`); a rolling can's rim point still needs the marker
+- [x] Small or plain objects without a marker: background subtraction (`"tracker": "background"`); a plain rolling can is fitted at its centre (`"target": "center"`)
 - [x] Synthetic-video end-to-end test: render → track → identify → compare to ground truth
 
 ## M4 – Real videos
@@ -29,6 +29,7 @@ Work top to bottom. Each item ends with code that runs and tests that pass. CPU 
 - [x] `run_clip` / `run_session`: recorded clip folder → release detection → fit → `fit.json`
 - [x] Joint fit of a session's clips of one object (`run_object`, `run_session(joint=True)`)
 - [ ] Held-out validation on the real clips
+- [ ] Inclined board for `roll_*` / `slide_*` clips (the capture guide allows a slope; the scenes are flat)
 
 ## M5 – Robot learning use
 - [x] Train a simple policy in the calibrated vs. uncalibrated sim, compare transfer (synthetic "real" world)
