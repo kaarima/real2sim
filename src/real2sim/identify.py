@@ -40,6 +40,7 @@ class Problem:
     camera: CameraSpec | None = None  # set for pixel observations
     image_size: tuple[int, int] = (640, 480)
     max_offset_frames: float = 1.0  # search range of "time_offset", in frames
+    target: str | None = None  # site the observations follow (scene.targets); None: scene.tracked
 
     def __post_init__(self):
         self.observed = np.asarray(self.observed, float)
@@ -47,6 +48,7 @@ class Problem:
         self.duration = (len(self.observed) - 1) / self.fps
         if self.observed.shape[1] == 2 and self.camera is None:
             raise ValueError("pixel observations need the camera")
+        self.scene.site(self.target)  # raise early on a site the scene doesn't have
         self.n_evals = 0
 
     def _spec(self, name: str) -> ParamSpec:
@@ -69,7 +71,7 @@ class Problem:
         params = dict(params)
         offset = params.pop(TIME_OFFSET, 0.0)
         if offset == 0.0:
-            pos = self.scene.rollout(params, duration=self.duration, fps=self.fps).pos
+            pos = self.scene.rollout(params, duration=self.duration, fps=self.fps, target=self.target).pos
         else:
             pos = self._shifted(params, offset)
         if self.observed.shape[1] == 2:
@@ -82,7 +84,8 @@ class Problem:
         per frame and interpolated linearly; before t = 0 the object is at its start."""
         dt = self.scene.timestep
         substeps = max(1, int(1.0 / (oversample * self.fps * dt)))  # sample on whole physics steps
-        traj = self.scene.rollout(params, duration=self.duration + abs(offset) + 1 / self.fps, fps=1.0 / (substeps * dt))
+        duration = self.duration + abs(offset) + 1 / self.fps
+        traj = self.scene.rollout(params, duration=duration, fps=1.0 / (substeps * dt), target=self.target)
         t = np.arange(len(self.observed)) / self.fps + offset
         return np.stack([np.interp(t, traj.t, traj.pos[:, k]) for k in range(3)], axis=1)
 

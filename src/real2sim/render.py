@@ -100,10 +100,12 @@ def synthetic_video(
     width: int = 320,
     height: int = 240,
     marker_rgba: tuple[float, float, float, float] | None = None,
+    target: str | None = None,
 ) -> tuple[np.ndarray, Trajectory, np.ndarray]:
-    """Simulate with known parameters and render. Returns (frames, trajectory, true pixels)."""
+    """Simulate with known parameters and render. Returns (frames, trajectory, true pixels
+    of ``target``, the scene's tracked point by default)."""
     camera = camera or scene.default_camera
-    traj = scene.rollout(params, duration=duration, fps=fps)
+    traj = scene.rollout(params, duration=duration, fps=fps, target=target)
     frames = render_trajectory(scene, traj, camera, width, height, marker_rgba=marker_rgba)
     pixels = project(camera, traj.pos, width, height)
     return frames, traj, pixels

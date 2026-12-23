@@ -125,7 +125,9 @@ class Scene:
 
     name: str = "scene"
     params: tuple[ParamSpec, ...] = ()
-    tracked: str = ""  # name of a site whose world position is tracked
+    tracked: str = ""  # name of the site whose world position is tracked by default
+    # Every site a clip may track instead (``"target"`` in clip.json); the first is ``tracked``.
+    targets: tuple[str, ...] = ("marker",)
     # Parameters that describe how one clip starts (push speed, drop height, release
     # angle) rather than the object itself: they change from clip to clip, the rest is
     # the physics a calibration should carry over.
@@ -141,6 +143,14 @@ class Scene:
     def physics(self) -> list[str]:
         """Names of the parameters that describe the object (everything but ``start``)."""
         return [s.name for s in self.params if s.name not in self.start]
+
+    def site(self, target: str | None = None) -> str:
+        """The site to track: ``target`` if given (checked against ``targets``), else ``tracked``."""
+        if target is None:
+            return self.tracked
+        if target not in self.targets:
+            raise ValueError(f"{self.name} can track {list(self.targets)}, not {target!r}")
+        return target
 
     def spec(self, name: str) -> ParamSpec:
         for s in self.params:
@@ -216,11 +226,13 @@ class Scene:
         duration: float | None = None,
         fps: float = 60.0,
         on_frame: Callable[[mujoco.MjModel, mujoco.MjData], None] | None = None,
+        target: str | None = None,
     ) -> Trajectory:
-        """Simulate and sample the tracked point at ``fps``. Frame 0 is the initial state."""
+        """Simulate and sample the tracked point (``target``, default ``tracked``) at
+        ``fps``. Frame 0 is the initial state."""
         duration = self.default_duration if duration is None else duration
         model, data, p = self.build(params)
-        site = model.site(self.tracked).id
+        site = model.site(self.site(target)).id
         substeps = max(1, round(1.0 / (fps * model.opt.timestep)))
         n = int(round(duration * fps)) + 1
         t = np.empty(n)
@@ -384,10 +396,17 @@ class BouncingBall(Scene):
 
 
 class RollingCylinder(Scene):
-    """A cylinder launched rolling along x, slowed down by rolling resistance."""
+    """A cylinder launched rolling along x, slowed down by rolling resistance.
+
+    Two points can be tracked: the red ``marker`` near the rim of the end cap facing the
+    camera (rotation and translation), or the ``center`` of the can, halfway along its
+    axis: the middle of a plain can's silhouette, which background subtraction finds
+    without any marker (see docs/results/plain_can.md).
+    """
 
     name = "rolling_cylinder"
     tracked = "marker"
+    targets = ("marker", "center")
     start = ("initial_velocity",)
     default_duration = 2.0
     radius = 0.04
@@ -409,6 +428,7 @@ class RollingCylinder(Scene):
       <geom name="marker_geom" type="sphere" size="0.012" pos="{0.7 * r} 0 0.062" material="marker"
             contype="0" conaffinity="0" mass="0"/>
       <site name="marker" pos="{0.7 * r} 0 0.062" size="0.005"/>
+      <site name="center" pos="0 0 0" size="0.005"/>
     </body>"""
 
     def _init(self, model, data, p):

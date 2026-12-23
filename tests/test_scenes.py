@@ -177,3 +177,23 @@ def test_start_parameters_describe_the_launch():
     assert SCENES["sliding_block"].start == ("initial_velocity",)
     assert "restitution" in SCENES["bouncing_ball"].physics()
     assert "initial_angle" not in SCENES["pendulum"].physics()
+
+
+def test_a_rolling_can_can_be_tracked_at_its_centre_or_its_rim():
+    scene = get_scene("rolling_cylinder")
+    assert scene.targets[0] == scene.tracked == "marker"
+    rim = scene.rollout(duration=1.0, fps=30)
+    centre = scene.rollout(duration=1.0, fps=30, target="center")
+    assert np.allclose(centre.qpos, rim.qpos)
+    assert np.allclose(centre.pos, centre.qpos[:, :3])  # the middle of the axis, the body frame
+    # the marker turns around the axis at 0.7 r, on the end cap facing the camera (-y)
+    d = rim.pos - centre.pos
+    assert np.allclose(np.hypot(d[:, 0], d[:, 2]), 0.7 * scene.radius, atol=1e-6)
+    assert np.allclose(d[:, 1], -0.062, atol=1e-6)
+
+
+def test_unknown_target_is_rejected():
+    with pytest.raises(ValueError, match="center"):
+        get_scene("rolling_cylinder").site("rim")
+    with pytest.raises(ValueError):
+        get_scene("pendulum").rollout(duration=0.1, target="center")
