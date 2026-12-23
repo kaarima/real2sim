@@ -1,8 +1,9 @@
 # Tracking without the red marker
 
 Rendered clips (320x240, 30 fps, 0.5 s at rest first, sensor noise sigma 2). Error = distance
-from the true projection of the point the simulator tracks, over all frames. Fit = the
-scene's free parameters fitted to that track; the worst relative error among them.
+from the true projection of the point the simulator tracks (the plain can: its centre),
+over all frames. Fit = the scene's free parameters fitted to that track; the worst
+relative error among them.
 Command: `MUJOCO_GL=egl python experiments/plain_tracking.py`.
 
 | scene | object | tracker | found | error mean / max (px) | fit: worst param error | fit RMSE (px) |
@@ -20,3 +21,6 @@ Command: `MUJOCO_GL=egl python experiments/plain_tracking.py`.
 | pendulum | yellow | background | 100 % | 0.16 / 0.43 | 0.2 % (damping) | 0.09 |
 | pendulum | white | appearance | 15 % | 0.26 / 0.85 | no fit (lost) |  |
 | pendulum | white | background | 100 % | 0.33 / 0.95 | 0.5 % (damping) | 0.18 |
+| rolling_cylinder | red marker | marker | 100 % | 0.16 / 0.37 | 0.0 % (rolling_friction) | 0.13 |
+| rolling_cylinder | plain blue | appearance | 24 % | 0.12 / 0.64 | no fit (lost) |  |
+| rolling_cylinder | plain blue | background | 100 % | 0.36 / 0.47 | 0.3 % (rolling_friction) | 0.20 |
