@@ -71,7 +71,8 @@ things worth knowing before filming anything:
 
 see the [capture guide](docs/capture_guide.md): tripod, checkerboard, three takes of each motion.
 three trackers, picked by `"tracker"` in `clip.json`: a red tape marker (`real2sim.tracking`), background
-subtraction for small or plain objects without tape (a ball, a pendulum bob; `real2sim.background`), and a
+subtraction for small or plain objects without tape (a ball, a pendulum bob, a can fitted at its centre with
+`"target": "center"`; `real2sim.background`), and a
 learned appearance tracker for a textured box (a MOSSE correlation filter from the clicked point,
 `real2sim.appearance`). right after filming, `python experiments/check_session.py data/real/<session>` flags
 the usual capture mistakes (too little rest, phone moved, exposure changed) and draws the track on each clip.

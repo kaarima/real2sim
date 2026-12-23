@@ -260,7 +260,12 @@ as well as the red marker; the learned appearance tracker loses these textureles
 objects in most frames. Contrast is what matters: a white ball on a light grey floor
 sits about a pixel high once it rolls. A plain block works with its first-frame point,
 but perspective moves the offset between the blob centre and that point, so tape or a
-textured box is better there.
+textured box is better there. A plain rolling can has no rim point to follow, but the
+middle of its silhouette is the projection of its centre (an affine view keeps the
+cylinder's point symmetry): fitted as the can's centre, it is tracked within
+{{cell plain_tracking.md | Tracking | rolling_cylinder+plain blue+background | error mean / max (px)}} px
+and the fit is off by
+{{cell plain_tracking.md | Tracking | rolling_cylinder+plain blue+background | fit: worst param error}}. The centre does not see the can turn, so slipping goes unnoticed without a marker.
 
 ## 5. Using the calibrated simulator
 

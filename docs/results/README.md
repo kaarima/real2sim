@@ -12,7 +12,7 @@ All numbers come from scripts in `experiments/` and are reproducible on a laptop
 | [heldout.md](heldout.md) | calibrate on two clips of an object, predict a third started differently |
 | [policy_transfer.md](policy_transfer.md) | a policy trained in the default, randomized or calibrated sim, run in the "real" world |
 | [feedback_policy.md](feedback_policy.md) | two pushes with feedback: does looking where the block stopped make up for a wrong simulator? |
-| [plain_tracking.md](plain_tracking.md) | no red marker: background subtraction vs. the appearance tracker on plain balls, bobs and a block |
+| [plain_tracking.md](plain_tracking.md) | no red marker: background subtraction vs. the appearance tracker on plain balls, bobs, a block and a can |
 
 ![identifiability](identifiability.png)
 
@@ -119,7 +119,13 @@ All numbers come from scripts in `experiments/` and are reproducible on a laptop
    tracker loses all of these plain objects (15–32 % of frames found): it needs texture.
    A plain block works with its first-frame point and the offset kept, but perspective
    moves that offset by up to 2.5 px (friction 1.3 % off): tape or a textured box is
-   better there. Two details made it work: the empty scene comes from two half-clip
+   better there. A plain can is fine without tape: the middle of its silhouette is the
+   projection of the can's centre (an affine view keeps a cylinder's point symmetry), so
+   with `"target": "center"` it is tracked within 0.36 px (0.47 max) and rolling
+   resistance comes back 0.3 % off (red rim marker: 0.0 %). Against the middle of the
+   end cap facing the camera the same track is 2.4 px off. The centre can't see the can
+   turn: in MuJoCo's soft contact the simulated can turns ~6 % slower than it rolls at
+   high rolling resistance, which the marker sees and the centre doesn't. Two details made it work: the empty scene comes from two half-clip
    medians, because an object that stops early and sits still for the rest of the clip
    *is* the plain median there; and the centre is taken over the blob's thick core with
    edge pixels weighted by contrast, which drops the string and stops the centre from

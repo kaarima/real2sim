@@ -51,7 +51,7 @@ held out for validation).
 |---|---|---|
 | `slide_*` | Push a box (book, wooden block) along a table so it slides 30–80 cm and stops. Marker on its side, facing the camera. | mass (scale), surface materials |
 | `drop_*` | Drop a ball (tennis/ping-pong/rubber) from 0.5–1 m next to the ruler, let it bounce until it stops. Use 120/240 fps if available. | mass, diameter, drop height |
-| `roll_*` | Roll a can / cylinder across the floor or a slightly inclined board; marker near the rim of the end cap facing the camera. | mass, radius, incline angle |
+| `roll_*` | Roll a can / cylinder across the floor or a slightly inclined board, its end cap facing the camera. Marker near the rim of that end cap, or none with `"tracker": "background"` and `"target": "center"`. | mass, radius, incline angle |
 | `pendulum_*` | A weight (keys, bottle) on a string from a fixed hook, released from ~45°, recorded for ≥ 10 s. Marker on the weight. | string length (pivot → centre of weight), mass |
 | `arm_*` | (optional) Any robot arm or a 2-link Lego/cardboard arm moving in a vertical plane; marker on the end effector. | link lengths, commanded trajectory if any |
 
@@ -63,7 +63,7 @@ Set `"tracker"` in `clip.json`. Leaving it out picks `marker`, or `appearance` w
 | tracker | use it for | needs |
 |---|---|---|
 | `marker` | anything you can stick red tape on | the red dot visible in every frame, nothing else red |
-| `background` | a ball, a pendulum bob, any small or plain object, no tape | the phone on a tripod, nothing else moving after the release |
+| `background` | a ball, a pendulum bob, any small or plain object, no tape; a plain can with `"target": "center"` | the phone on a tripod, nothing else moving after the release |
 | `appearance` | a textured box or book (`"point"` required) | texture that fills a good part of a 48 px patch |
 
 `background` subtracts the empty scene: it learns the scene from the clip itself (no
@@ -138,8 +138,10 @@ No marker on the object? Use `"tracker": "background"` for a ball or a bob, or
 `"point": [u, v]` (the pixel of the tracked point in the first frame) for a textured
 box: see *Which tracker* above. `"patch"` changes the appearance tracker's patch size.
 `"point"` and `"patch"` are always in full-size pixels, also with `"downscale"`.
-A rolling can is the one case neither handles yet: they follow the can, not a point on
-its rim; use the marker. Leave `scale_m_per_px` empty when a checkerboard
+A plain rolling can works too: `"tracker": "background"` finds the middle of its
+silhouette, and `"target": "center"` tells the fit that this is the can's centre (the
+middle of its axis), not a point on its rim. The centre says nothing about the can's
+turning, so a can that slips on a smooth board needs the marker. Leave `scale_m_per_px` empty when a checkerboard
 calibration exists. Give every clip of the same object the same `object` name: with
 `--joint` they are fitted together (one restitution for the ball, its own drop for
 each clip), which pins the physics down better than any single clip.
