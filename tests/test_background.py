@@ -157,3 +157,25 @@ def test_rendered_plain_objects_are_tracked_without_colour(name):
     assert tr.found.all()
     err = np.linalg.norm(tr.raw - px, axis=1)
     assert err.mean() < 0.5 and err.max() < 1.2
+
+
+@needs_gl
+def test_rendered_plain_can_is_tracked_at_the_middle_of_its_axis():
+    """A rolling can painted all blue (its marker too): the silhouette's middle is the
+    projection of the can's centre (an affine view keeps the cylinder's point symmetry),
+    not of the end cap facing the camera."""
+    from real2sim.render import project, synthetic_video
+    from real2sim.scenes import get_scene
+
+    scene = get_scene("rolling_cylinder")
+    params = {"rolling_friction": 0.004, "initial_velocity": 1.3}
+    frames, traj, px = synthetic_video(
+        scene, params, duration=1.5, fps=30, marker_rgba=(0.25, 0.35, 0.55, 1), target="center"
+    )
+    frames = np.concatenate([np.repeat(frames[:1], 10, 0), frames])  # at rest first: a clean background
+    tr = track_moving(frames, 30.0)
+    assert tr.found.all()
+    err = np.linalg.norm(tr.raw[10:] - px, axis=1)
+    assert err.mean() < 0.6 and err.max() < 1.5
+    cap = traj.pos + [0.0, -0.06, 0.0]  # the end cap's middle: clearly worse
+    assert np.linalg.norm(tr.raw[10:] - project(scene.default_camera, cap, 320, 240), axis=1).mean() > 3 * err.mean()

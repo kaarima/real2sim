@@ -79,13 +79,15 @@ def calibrate_from_track(
     restarts: int = 1,
     seed: int = 0,
     curriculum: Sequence[float] | None = None,
+    target: str | None = None,
 ) -> Calibration:
     """Fit ``free`` parameters to an existing pixel track (see :func:`calibrate_from_frames`).
 
     ``curriculum`` (e.g. ``(0.4, 0.7, 1.0)``) fits growing prefixes of the track first,
-    which helps for bounces and other contact-rich motions.
+    which helps for bounces and other contact-rich motions. ``target`` names the scene's
+    site that the track follows (e.g. a rolling can's ``"center"``).
     """
-    problem = make_problem(track, fps, scene, camera, free, fixed, image_size, loss)
+    problem = make_problem(track, fps, scene, camera, free, fixed, image_size, loss, target)
     if curriculum:
         result = identify_curriculum(problem, curriculum, max_evals=max_evals, restarts=restarts, seed=seed)
     else:
@@ -103,6 +105,7 @@ def make_problem(
     fixed: Mapping[str, float] | None = None,
     image_size: tuple[int, int] | None = None,
     loss: str = "position",
+    target: str | None = None,
 ) -> Problem:
     """The fitting problem for a pixel track, in the simulator's ideal camera."""
     observed = track.raw
@@ -114,7 +117,15 @@ def make_problem(
     if image_size is None:
         raise ValueError("image_size is needed with an ideal CameraSpec")
     return Problem(
-        scene, observed, free=list(free), fixed=dict(fixed or {}), fps=fps, loss=loss, camera=camera, image_size=tuple(image_size)
+        scene,
+        observed,
+        free=list(free),
+        fixed=dict(fixed or {}),
+        fps=fps,
+        loss=loss,
+        camera=camera,
+        image_size=tuple(image_size),
+        target=target,
     )
 
 
@@ -176,7 +187,7 @@ def run_clip(
     if fit_time_offset and TIME_OFFSET not in free:
         free.append(TIME_OFFSET)
     cal = calibrate_from_track(
-        track, meta.fps, get_scene(meta.scene), camera, free, meta.known, image_size=(w, h), **fit
+        track, meta.fps, get_scene(meta.scene), camera, free, meta.known, image_size=(w, h), target=meta.target, **fit
     )
     return ClipFit(clip=clip, calibration=cal, release_frame=int(start), detected=detected)
 
@@ -299,7 +310,7 @@ def run_object(
         free = list(clip.meta.free)
         if fit_time_offset and TIME_OFFSET not in free:
             free.append(TIME_OFFSET)
-        problems.append(make_problem(track, clip.meta.fps, scene, camera, free, clip.meta.known, size, loss))
+        problems.append(make_problem(track, clip.meta.fps, scene, camera, free, clip.meta.known, size, loss, clip.meta.target))
         tracks.append(track)
         starts.append(start)
         detected.append(det)

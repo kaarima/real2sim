@@ -235,3 +235,40 @@ def test_downscaled_clip_gives_the_same_fit_in_full_size_pixels(tmp_path):
     assert res.detected and res.release_frame == REST - 1
     assert res.calibration.params["friction"] == pytest.approx(0.5, rel=0.03)
     assert res.calibration.rmse_px < 1.0
+
+
+def test_run_clip_fits_a_plain_can_from_its_centre(tmp_path):
+    """A plain can (no marker) filmed from a tripod: background subtraction follows the
+    middle of its silhouette, ``"target": "center"`` makes the fit compare that with the
+    can's axis in the sim, and the rolling resistance comes back."""
+    pytest.importorskip("cv2")
+    from real2sim.pipeline import run_clip
+    from real2sim.tracking import write_video
+
+    scene = get_scene("rolling_cylinder")
+    cam = scene.default_camera
+    truth = {"rolling_friction": 0.005, "initial_velocity": 1.4}
+    n = REST + 61
+    offset = -(REST - 1 + SUBFRAME) / FPS
+    world = Problem(scene, np.zeros((n, 3)), free=[], fps=FPS, target="center").predict({**truth, TIME_OFFSET: offset})
+    px = project(cam, world, W, H)
+    rng = np.random.default_rng(1)
+    floor = np.kron(rng.uniform(120, 170, (H // 8, W // 8)), np.ones((8, 8)))[..., None] * [1.0, 1.0, 0.95]
+    yy, xx = np.mgrid[0:H, 0:W] + 0.5
+    frames = np.empty((n, H, W, 3), np.uint8)
+    for i, (u, v) in enumerate(px):
+        img = floor.copy()
+        img[(xx - u) ** 2 / 8**2 + (yy - v) ** 2 / 7**2 <= 1] = (50, 70, 110)  # the end cap, seen a bit from above
+        frames[i] = np.clip(img + rng.normal(0, 2, img.shape), 0, 255)
+    folder = tmp_path / "s" / "roll_01"
+    folder.mkdir(parents=True)
+    write_video(frames, folder / "video.mp4", FPS)
+    meta = ClipMeta(
+        scene="rolling_cylinder", fps=FPS, free=list(truth), tracker="background", target="center"
+    )
+    meta.save(folder / "clip.json")
+    res = run_clip(folder, cam, max_evals=400)
+    assert res.detected and res.release_frame == REST - 1
+    assert res.calibration.problem.target == "center"
+    assert res.calibration.params["rolling_friction"] == pytest.approx(0.005, rel=0.05)
+    assert res.calibration.params["initial_velocity"] == pytest.approx(1.4, rel=0.02)

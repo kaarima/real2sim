@@ -28,10 +28,12 @@ class ClipMeta:
     patch: int = 48  # learned tracker's patch side, px (the object should fill a good part of it)
     tracker: str | None = None  # "marker", "appearance" or "background"; None: appearance if point, else marker
     downscale: int | None = None  # shrink frames by this factor while reading; None: only if the clip won't fit in memory
+    target: str | None = None  # the scene's site the tracker follows ("center" for a plain can); None: the marker
     notes: str = ""
 
     def validate(self) -> None:
         scene = get_scene(self.scene)  # raises on unknown scene
+        scene.site(self.target)  # raises on a site the scene can't track
         names = {s.name for s in scene.params}
         unknown = (set(self.known) | set(self.free)) - names - {"time_offset"}
         if unknown:

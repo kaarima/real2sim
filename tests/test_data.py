@@ -49,6 +49,7 @@ def test_downscale_must_be_a_whole_number(tmp_path):
         {"scene": "pendulum", "fps": 30, "free": ["mass"], "typo_key": 1},
         {"scene": "pendulum", "fps": 30, "free": ["mass"], "tracker": "optical_flow"},
         {"scene": "pendulum", "fps": 30, "free": ["mass"], "tracker": "appearance"},
+        {"scene": "pendulum", "fps": 30, "free": ["mass"], "target": "center"},
     ],
 )
 def test_invalid_metadata_is_rejected(tmp_path, bad):
@@ -63,3 +64,10 @@ def test_tracker_defaults_follow_the_point():
     assert meta.tracker_name == "marker"
     assert ClipMeta(scene="pendulum", fps=30, free=["mass"], point=[10, 20]).tracker_name == "appearance"
     assert ClipMeta(scene="pendulum", fps=30, free=["mass"], tracker="background").tracker_name == "background"
+
+
+def test_a_rolling_can_may_track_its_centre(tmp_path):
+    meta = ClipMeta(scene="rolling_cylinder", fps=30, free=["rolling_friction"], tracker="background", target="center")
+    meta.save(tmp_path / "clip.json")
+    assert ClipMeta.load(tmp_path / "clip.json").target == "center"
+    assert ClipMeta(scene="pendulum", fps=30, free=["mass"]).target is None
