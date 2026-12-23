@@ -265,7 +265,8 @@ that was started differently.</p>
 {use}
 <p>Real phone videos are next. Code, reports and the capture guide:
 <a href="{REPO}">{REPO.removeprefix("https://")}</a>
-(<a href="{REPO}/blob/main/docs/results/benchmark.md">full benchmark</a>,
+(<a href="{REPO}/blob/main/docs/report/report.md">technical report</a>,
+<a href="{REPO}/blob/main/docs/results/benchmark.md">full benchmark</a>,
 <a href="{REPO}/blob/main/docs/capture_guide.md">capture guide</a>).</p>
 </body>
 </html>

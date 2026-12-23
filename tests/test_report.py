@@ -93,3 +93,18 @@ def test_markdown_and_page_show_the_numbers(results):
     assert page.startswith("<!DOCTYPE html>") and page.rstrip().endswith("</html>")
     assert '<img src="media/e2e_sliding_block.gif"' in page and "<figcaption>sliding block</figcaption>" in page
     assert "<td>0.33 cm</td>" in page and "<td>22 cm</td>" in page
+
+
+def test_project_page_links_point_at_files_in_the_repo():
+    """The committed page links the report, the benchmark and the guide on GitHub;
+    each link must name a file that exists here, so a rename can't leave a dead link."""
+    import re
+    from pathlib import Path
+
+    from real2sim.report import REPO
+
+    root = Path(__file__).resolve().parents[1]
+    page = (root / "docs" / "index.html").read_text()
+    links = re.findall(re.escape(REPO) + r"/blob/main/([^\"#]+)", page)
+    assert "docs/report/report.md" in links
+    assert [p for p in links if not (root / p).is_file()] == []
