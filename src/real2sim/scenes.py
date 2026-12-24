@@ -24,6 +24,33 @@ import numpy as np
 TIMESTEP = 1.0 / 600.0  # divides 30/60/120 fps exactly
 MARKER_RGBA = "0.9 0.1 0.1 1"
 
+
+def incline_quat(incline_deg: float) -> np.ndarray:
+    """Rotation about world y that tilts the floor by ``incline_deg``.
+
+    Positive angles turn the floor's normal towards +x, so the surface runs downhill
+    along +x (the direction the sliding and rolling scenes are launched in)."""
+    half = math.radians(incline_deg) / 2.0
+    return np.array([math.cos(half), 0.0, math.sin(half), 0.0])
+
+
+def quat_mul(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """Hamilton product ``a * b`` of two (w, x, y, z) quaternions (rotate by b, then a)."""
+    w1, x1, y1, z1 = a
+    w2, x2, y2, z2 = b
+    return np.array(
+        [
+            w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2,
+            w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2,
+            w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2,
+            w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2,
+        ]
+    )
+
+
+def _fmt(v: Iterable[float]) -> str:
+    return " ".join(f"{x:.10g}" for x in v)
+
 _ASSETS = """
   <asset>
     <texture name="grid" type="2d" builtin="checker" rgb1="0.82 0.82 0.80" rgb2="0.62 0.62 0.60"
@@ -183,6 +210,26 @@ class Scene:
     def _control(self, model: mujoco.MjModel, data: mujoco.MjData, p: Mapping[str, float]) -> None:
         pass
 
+    # -- inclined floor (scenes with an ``incline`` parameter, in degrees) -------------
+    def incline(self, p: Mapping[str, float]) -> float:
+        """Floor angle in radians (0 for scenes without an ``incline`` parameter)."""
+        return math.radians(p.get("incline", 0.0))
+
+    def downhill(self, p: Mapping[str, float]) -> np.ndarray:
+        """Unit vector along the floor in the launch direction (+x when flat)."""
+        a = self.incline(p)
+        return np.array([math.cos(a), 0.0, -math.sin(a)])
+
+    def floor_normal(self, p: Mapping[str, float]) -> np.ndarray:
+        a = self.incline(p)
+        return np.array([math.sin(a), 0.0, math.cos(a)])
+
+    def on_floor(self, p: Mapping[str, float], height: float, quat=(1.0, 0.0, 0.0, 0.0)) -> str:
+        """``pos`` and ``quat`` attributes of a body resting at the origin of the floor
+        with its centre ``height`` above the surface; ``quat`` is its pose on a flat floor."""
+        q = quat_mul(incline_quat(p.get("incline", 0.0)), np.asarray(quat, float))
+        return f'pos="{_fmt(height * self.floor_normal(p))}" quat="{_fmt(q)}"'
+
     def floor_friction(self, p: Mapping[str, float]) -> str:
         # MuJoCo combines friction by taking the max over the two geoms, so the floor is
         # kept almost frictionless and each object carries its own coefficients.
@@ -194,6 +241,7 @@ class Scene:
         """MJCF for ``params``. ``visual=False`` drops textures/lighting (same physics, faster compile)."""
         p = self.resolve(params)
         cams = "\n    ".join(c.mjcf() for c in cameras)
+        floor_quat = f' quat="{_fmt(incline_quat(p["incline"]))}"' if p.get("incline", 0.0) else ""
         return f"""
 <mujoco model="{self.name}">
   <option timestep="{self.timestep:.12g}"/>
@@ -201,7 +249,7 @@ class Scene:
   {_ASSETS if visual else _ASSETS_PLAIN}
   <worldbody>
     <light pos="0.5 -1.0 3" dir="0 0.3 -1" diffuse="0.55 0.55 0.55" castshadow="true"/>
-    <geom name="floor" type="plane" size="10 10 0.1" material="floor" friction="{self.floor_friction(p)}"/>
+    <geom name="floor" type="plane" size="10 10 0.1" material="floor" friction="{self.floor_friction(p)}"{floor_quat}/>
     {cams}
     {self._body(p)}
   </worldbody>
@@ -254,22 +302,26 @@ class Scene:
 
 # ---------------------------------------------------------------------------------------
 class SlidingBlock(Scene):
-    """A box pushed along x that slides to rest under Coulomb friction."""
+    """A box pushed along x that slides to rest under Coulomb friction.
+
+    ``incline`` (degrees, known from the capture, not fitted) tilts the floor so it runs
+    downhill along the push (negative: uphill)."""
 
     name = "sliding_block"
     tracked = "marker"
-    start = ("initial_velocity",)
+    start = ("initial_velocity", "incline")
     default_duration = 1.5
     params = (
         ParamSpec("mass", 1.0, 0.1, 10.0, log=True, unit="kg"),
         ParamSpec("friction", 0.3, 0.05, 1.0, log=True),
         ParamSpec("initial_velocity", 2.0, 0.5, 4.0, unit="m/s"),
+        ParamSpec("incline", 0.0, -20.0, 20.0, unit="deg"),
     )
     default_camera = CameraSpec(pos=(0.35, -1.0, 0.4), lookat=(0.35, 0.0, 0.05))
 
     def _body(self, p):
         return f"""
-    <body name="block" pos="0 0 0.05">
+    <body name="block" {self.on_floor(p, 0.05)}>
       <freejoint/>
       <geom name="block" type="box" size="0.05 0.05 0.05" mass="{p['mass']}" material="body"
             friction="{p['friction']} 0.005 0.0001"/>
@@ -280,7 +332,7 @@ class SlidingBlock(Scene):
     </body>"""
 
     def _init(self, model, data, p):
-        data.qvel[0] = p["initial_velocity"]
+        data.qvel[0:3] = p["initial_velocity"] * self.downhill(p)
 
 
 class BouncingBall(Scene):
@@ -402,18 +454,21 @@ class RollingCylinder(Scene):
     camera (rotation and translation), or the ``center`` of the can, halfway along its
     axis: the middle of a plain can's silhouette, which background subtraction finds
     without any marker (see docs/results/plain_can.md).
+
+    ``incline`` (degrees, known from the capture) tilts the board: positive rolls downhill.
     """
 
     name = "rolling_cylinder"
     tracked = "marker"
     targets = ("marker", "center")
-    start = ("initial_velocity",)
+    start = ("initial_velocity", "incline")
     default_duration = 2.0
     radius = 0.04
     params = (
         ParamSpec("mass", 0.3, 0.05, 3.0, log=True, unit="kg"),
         ParamSpec("rolling_friction", 0.002, 1e-4, 0.02, log=True, unit="m"),
         ParamSpec("initial_velocity", 1.0, 0.3, 2.0, unit="m/s"),
+        ParamSpec("incline", 0.0, -20.0, 20.0, unit="deg"),
     )
     default_camera = CameraSpec(pos=(0.8, -1.9, 0.45), lookat=(0.8, 0.0, 0.05))
 
@@ -421,7 +476,7 @@ class RollingCylinder(Scene):
         r = self.radius
         # cylinder axis is local z; rotate it onto world y so it rolls along x
         return f"""
-    <body name="cylinder" pos="0 0 {r}" quat="0.70710678 0.70710678 0 0">
+    <body name="cylinder" {self.on_floor(p, r, (0.70710678, 0.70710678, 0.0, 0.0))}>
       <freejoint/>
       <geom name="cylinder" type="cylinder" size="{r} 0.06" mass="{p['mass']}" material="body"
             condim="6" friction="1.0 0.005 {p['rolling_friction']}"/>
@@ -433,9 +488,10 @@ class RollingCylinder(Scene):
 
     def _init(self, model, data, p):
         v = p["initial_velocity"]
-        data.qvel[0] = v
+        data.qvel[0:3] = v * self.downhill(p)
         # pure rolling needs world angular velocity +v/r about y; free-joint angular
-        # velocity is expressed in the body frame, where world +y is local -z
+        # velocity is expressed in the body frame, where world +y is local -z (tilting
+        # the board about y keeps it so)
         data.qvel[5] = -v / self.radius
 
 

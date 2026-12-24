@@ -174,7 +174,7 @@ def test_start_parameters_are_scene_parameters_and_physics_is_the_rest(name):
 
 
 def test_start_parameters_describe_the_launch():
-    assert SCENES["sliding_block"].start == ("initial_velocity",)
+    assert SCENES["sliding_block"].start == ("initial_velocity", "incline")
     assert "restitution" in SCENES["bouncing_ball"].physics()
     assert "initial_angle" not in SCENES["pendulum"].physics()
 
