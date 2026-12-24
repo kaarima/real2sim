@@ -29,7 +29,7 @@ Work top to bottom. Each item ends with code that runs and tests that pass. CPU 
 - [x] `run_clip` / `run_session`: recorded clip folder → release detection → fit → `fit.json`
 - [x] Joint fit of a session's clips of one object (`run_object`, `run_session(joint=True)`)
 - [ ] Held-out validation on the real clips
-- [ ] Inclined board for `roll_*` / `slide_*` clips (the capture guide allows a slope; the scenes are flat)
+- [x] Inclined board for `roll_*` / `slide_*` clips (`"known": {"incline": deg}` in `clip.json`)
 
 ## M5 – Robot learning use
 - [x] Train a simple policy in the calibrated vs. uncalibrated sim, compare transfer (synthetic "real" world)

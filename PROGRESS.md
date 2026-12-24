@@ -2,6 +2,34 @@
 
 Newest entry first. Each entry: what was done, decisions, what's next.
 
+## 2026-12-24
+Done
+- Inclined board for `slide_*` and `roll_*` clips: the sliding block and the rolling
+  cylinder take an `incline` parameter in degrees (positive: launched downhill along +x,
+  negative: uphill). The floor plane is tilted about y, the object starts resting on
+  it and is launched along the slope. Default 0 leaves every flat model unchanged
+  (no `quat` on the floor), so older clips and reports don't move.
+- Checks (`tests/test_incline.py`): the block's stopping distance matches
+  v² / 2g(μ cos θ − sin θ) within 1 % at ±5°; the object stays on the board; it starts
+  at its height above the tilted surface; a rolling can gains (2/3) g sin θ downhill on
+  top of the flat run's rolling resistance (within 10 %).
+- Capture guide: `slide_*` may use a board too; how to measure the angle and write
+  `"known": {"incline": 4.0}`. 222 tests pass with a rendering backend (osmesa).
+
+Decisions
+- `incline` is a start parameter, like the push speed: it belongs to the clip, not
+  the object, so a joint fit can mix flat and tilted clips of the same object and
+  carry its friction over. It is measured, never fitted.
+- Tilt the floor, not gravity: the camera and the tracked points stay in the same
+  world frame as before, so the camera calibration needs no change.
+
+Next
+- M4: the first real session (`calib_checkerboard.mp4`, `board_in_plane.mp4`,
+  `ruler.mp4`, 3 × `drop_*`, 3 × `pendulum_*`, 3 × `slide_*`; optional 3 × `roll_*`,
+  flat or on a board with its angle noted; check each with `check_session.py`).
+- A synthetic check of whether a joint fit of one flat and one tilted slide recovers the
+  friction better than two flat ones.
+
 ## 2026-12-23
 Done
 - A plain rolling can, no marker: scenes can offer more than one point to track

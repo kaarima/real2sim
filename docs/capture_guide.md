@@ -49,7 +49,7 @@ held out for validation).
 
 | clip | what to do | known quantities to note |
 |---|---|---|
-| `slide_*` | Push a box (book, wooden block) along a table so it slides 30–80 cm and stops. Marker on its side, facing the camera. | mass (scale), surface materials |
+| `slide_*` | Push a box (book, wooden block) along a table or a slightly inclined board so it slides 30–80 cm and stops. Marker on its side, facing the camera. | mass (scale), surface materials, incline angle |
 | `drop_*` | Drop a ball (tennis/ping-pong/rubber) from 0.5–1 m next to the ruler, let it bounce until it stops. Use 120/240 fps if available. | mass, diameter, drop height |
 | `roll_*` | Roll a can / cylinder across the floor or a slightly inclined board, its end cap facing the camera. Marker near the rim of that end cap, or none with `"tracker": "background"` and `"target": "center"`. | mass, radius, incline angle |
 | `pendulum_*` | A weight (keys, bottle) on a string from a fixed hook, released from ~45°, recorded for ≥ 10 s. Marker on the weight. | string length (pivot → centre of weight), mass |
@@ -128,6 +128,11 @@ data/real/<session>/
   "notes": "tennis ball on wooden floor"
 }
 ```
+
+On an inclined board, measure its angle (phone level app, or rise over run:
+`atan(rise / run)` in degrees) and give it as a known value of the `slide_*` or
+`roll_*` clip: `"known": {"incline": 4.0}`. Positive means the object is pushed
+downhill, negative uphill. Leave it out (0) for a flat table or floor.
 
 `start_frame` is the last frame before the release. Leave it `null`: the release is
 found automatically from the ~1 s at rest at the start of the clip, and the fit adds
