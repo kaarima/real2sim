@@ -13,6 +13,7 @@ All numbers come from scripts in `experiments/` and are reproducible on a laptop
 | [policy_transfer.md](policy_transfer.md) | a policy trained in the default, randomized or calibrated sim, run in the "real" world |
 | [feedback_policy.md](feedback_policy.md) | two pushes with feedback: does looking where the block stopped make up for a wrong simulator? |
 | [plain_tracking.md](plain_tracking.md) | no red marker: background subtraction vs. the appearance tracker on plain balls, bobs, a block and a can |
+| [incline_joint.md](incline_joint.md) | does a slide on a tilted board, next to a flat one, pin the friction better than a second flat slide? |
 
 ![identifiability](identifiability.png)
 
