@@ -133,6 +133,18 @@ All numbers come from scripts in `experiments/` and are reproducible on a laptop
    jumping by a pixel row when noise flips one pixel (rest jitter 0.4 → 0.2 px, which
    had moved the detected release by three frames).
 
+12. **A tilted board doesn't pin friction better, and its angle has to be right.** Fitted
+   jointly with a flat slide, a second slide on a 6° board gives the same friction error as
+   a second flat one (0.41 % downhill, 0.09 % uphill, 0.45 % flat; median of 5 seeds, all
+   within 1.2 %). Downhill the block slides longer, but the interval only narrows from
+   0.39 % to 0.36 %; uphill it stops sooner and widens to 0.66 %. An angle read 0.5° too
+   steep costs +2.9 %, nearly the +3.0 % a tilted slide alone would give
+   (mu' cos t' − sin t' = mu cos t − sin t): the flat clip hardly pulls it back, and the
+   Laplace interval (0.53 %) doesn't see it. So use a board only when the table is too
+   short or the object needs a slope to move, and measure its angle to 0.1–0.2°.
+   Also: at 150 evaluations per parameter the 5-parameter joint fit stopped up to 6 % off
+   with a 0.6 % interval; it needs ~600.
+
 ## Limitations
 
 - The Laplace intervals model random tracking noise only. Systematic errors (marker shading,

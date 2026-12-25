@@ -133,6 +133,9 @@ On an inclined board, measure its angle (phone level app, or rise over run:
 `atan(rise / run)` in degrees) and give it as a known value of the `slide_*` or
 `roll_*` clip: `"known": {"incline": 4.0}`. Positive means the object is pushed
 downhill, negative uphill. Leave it out (0) for a flat table or floor.
+For friction a flat table is as good as a board, so tilt only when you need to (a short
+table, a can that won't keep rolling). Then measure the angle to 0.1–0.2°: 0.5° off moves
+the fitted friction by ~3 % (`docs/results/incline_joint.md`).
 
 `start_frame` is the last frame before the release. Leave it `null`: the release is
 found automatically from the ~1 s at rest at the start of the clip, and the fit adds

@@ -2,6 +2,32 @@
 
 Newest entry first. Each entry: what was done, decisions, what's next.
 
+## 2026-12-25
+Done
+- `experiments/incline_joint.py`: a block's friction fitted jointly from two pixel-tracked
+  slides (320×240, 0.5 px noise, 5 seeds): flat + flat, flat + 6° downhill, flat + 6°
+  uphill, and the downhill pair with the angle written 0.5° too steep. Results in
+  `docs/results/incline_joint.md`, finding 12 in `docs/results/README.md`.
+- `friction_bias()`: the friction a tilted slide gives when its angle is written down
+  wrong; `tests/test_incline_joint.py` checks it against the simulator (0.2 % downhill,
+  1.1 % uphill: the formula ignores that the slide's direction turns too).
+- Capture guide: when to use a board, and how well to measure its angle.
+  225 tests pass with osmesa.
+
+Decisions
+- A tilted slide is no better than a second flat one for friction (median error 0.41 %
+  vs 0.45 %, uphill 0.09 % but a wider interval). Boards stay for short tables and cans.
+- A 0.5° angle error costs +2.9 % even next to a flat clip, and the Laplace interval
+  doesn't show it, so the guide asks for 0.1–0.2°.
+- 600 evaluations per parameter for this joint fit: at 150 it stopped up to 6 % off.
+
+Next
+- M4: the first real session (`calib_checkerboard.mp4`, `board_in_plane.mp4`,
+  `ruler.mp4`, 3 × `drop_*`, 3 × `pendulum_*`, 3 × `slide_*`; optional 3 × `roll_*`,
+  flat or on a board with its angle noted; check each with `check_session.py`).
+- Check whether the default joint-fit budget in `run_object` (evals per parameter) is
+  enough for 5+ parameters, given what this run showed.
+
 ## 2026-12-24
 Done
 - Inclined board for `slide_*` and `roll_*` clips: the sliding block and the rolling
