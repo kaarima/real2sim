@@ -31,6 +31,7 @@ Work top to bottom. Each item ends with code that runs and tests that pass. CPU 
 - [ ] Held-out validation on the real clips
 - [x] Inclined board for `roll_*` / `slide_*` clips (`"known": {"incline": deg}` in `clip.json`)
 - [x] Synthetic check: a tilted slide in a joint friction fit, and what a wrong board angle costs (`experiments/incline_joint.py`)
+- [x] Synthetic check: CMA-ES budget for joint fits of 5–9 parameters (`experiments/joint_budget.py`; default now 600 per parameter)
 
 ## M5 – Robot learning use
 - [x] Train a simple policy in the calibrated vs. uncalibrated sim, compare transfer (synthetic "real" world)

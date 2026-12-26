@@ -145,6 +145,13 @@ All numbers come from scripts in `experiments/` and are reproducible on a laptop
    Also: at 150 evaluations per parameter the 5-parameter joint fit stopped up to 6 % off
    with a 0.6 % interval; it needs ~600.
 
+13. **A joint fit needs about 600 evaluations per parameter.** Fitting one block's friction
+   from 2, 3 and 4 slides (5, 7 and 9 parameters, 5 seeds), 150 per parameter is far too
+   few (loss up to 17× the converged one, friction up to 19 % off). At 300 the friction is
+   already within 1.7 %, but at 9 parameters one run's loss stays 11 % above converged, so
+   the clips' own launch speeds are not settled yet. 600 and 1000 reach the same loss on
+   every seed, so `run_object` now defaults to 600 (`docs/results/joint_budget.md`).
+
 ## Limitations
 
 - The Laplace intervals model random tracking noise only. Systematic errors (marker shading,

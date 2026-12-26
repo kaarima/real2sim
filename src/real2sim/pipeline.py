@@ -287,7 +287,7 @@ def run_object(
     rest_frames: int = 10,
     fit_time_offset: bool = True,
     loss: str = "position",
-    evals_per_param: int = 300,
+    evals_per_param: int = 600,
     max_evals: int | None = None,
     restarts: int = 1,
     seed: int = 0,
@@ -297,7 +297,9 @@ def run_object(
 
     ``shared`` defaults to the scene's physics parameters that every clip has free.
     The CMA-ES budget is ``evals_per_param`` per free parameter (unless ``max_evals``
-    is given): a joint fit has many more parameters than a single clip.
+    is given): a joint fit has many more parameters than a single clip. At 300 a
+    9-parameter fit could stop with its loss 11 % above the converged one; 600 converged
+    on every seed for 5, 7 and 9 parameters (``docs/results/joint_budget.md``).
     """
     clips = [c if isinstance(c, Clip) else Clip.open(c) for c in clips]
     scenes = {c.meta.scene for c in clips}

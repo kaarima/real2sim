@@ -2,6 +2,28 @@
 
 Newest entry first. Each entry: what was done, decisions, what's next.
 
+## 2026-12-26
+Done
+- `experiments/joint_budget.py`: a block's friction fitted jointly from 2, 3 and 4 flat
+  slides (5, 7, 9 parameters) at 150, 300, 600 and 1000 evaluations per parameter, 5 seeds.
+  Results in `docs/results/joint_budget.md`, finding 13 in `docs/results/README.md`.
+- `run_object` now gives CMA-ES 600 evaluations per parameter by default (was 300).
+- `tests/test_joint_budget.py` checks the summary (loss ratio against the best budget on
+  the same clips) and a short fit. 217 tests pass, 10 skipped here (osmesa).
+
+Decisions
+- 600, not 1000: both reach the same loss on every seed. At 300 the friction is fine
+  (worst 1.7 %), but one 9-parameter run stopped with its loss 11 % above converged, and
+  real clips with bounces or damping will be harder than these slides.
+- The joint-session test now runs the default too (about 30 s on CPU): `run_session` passes
+  its options to lone clips as well, so it can't take a budget per parameter.
+
+Next
+- M4: the first real session (`calib_checkerboard.mp4`, `board_in_plane.mp4`,
+  `ruler.mp4`, 3 × `drop_*`, 3 × `pendulum_*`, 3 × `slide_*`; optional 3 × `roll_*`,
+  flat or on a board with its angle noted; check each with `check_session.py`).
+- Every roadmap item left needs those clips; until then, no new build items.
+
 ## 2026-12-25
 Done
 - `experiments/incline_joint.py`: a block's friction fitted jointly from two pixel-tracked
