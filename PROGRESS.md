@@ -2,6 +2,25 @@
 
 Newest entry first. Each entry: what was done, decisions, what's next.
 
+## 2026-12-27
+Done
+- `ClipMeta.load`: every problem in a `clip.json` is now a `ValueError` that starts with
+  the file's path: broken JSON (with line and column), not an object, missing `scene` or
+  `fps`, unknown keys, and anything `validate()` rejects.
+- `Clip.require_video()`: no `video.mp4` gives a message naming what the folder holds
+  instead (a phone's `IMG_1234.MOV`) and how to rename or convert it. Every read goes
+  through it.
+- `check_session.py` reports a clip it can't check and goes on with the others, instead
+  of stopping at the first broken one. Capture guide says so.
+- 3 new tests in `tests/test_data.py`. 224 tests pass, 10 skipped here (osmesa).
+
+Decisions
+- `Clip.open` still works without a video, so a session's `clip.json` files can be
+  written before the takes are copied over.
+
+Next
+- M4: the first real session (clips listed in the 2026-12-26 entry), after exams.
+
 ## 2026-12-26
 Done
 - `experiments/joint_budget.py`: a block's friction fitted jointly from 2, 3 and 4 flat

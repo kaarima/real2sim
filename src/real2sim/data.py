@@ -11,6 +11,7 @@ from .tracking import ColorSpec
 
 
 TRACKERS = ("marker", "appearance", "background")
+VIDEO_SUFFIXES = (".mp4", ".mov", ".m4v", ".avi", ".mkv", ".3gp")
 
 
 @dataclass
@@ -70,12 +71,26 @@ class ClipMeta:
 
     @classmethod
     def load(cls, path: str | Path) -> "ClipMeta":
-        raw = json.loads(Path(path).read_text())
+        """Read and check a clip.json. Every problem comes back as a ValueError that
+        starts with the file's path, so a typo in one clip of a session is easy to find."""
+        try:
+            raw = json.loads(Path(path).read_text())
+        except json.JSONDecodeError as e:
+            raise ValueError(f"{path}: not valid JSON, line {e.lineno} column {e.colno}: {e.msg}") from None
+        if not isinstance(raw, dict):
+            raise ValueError(f"{path}: should hold one JSON object {{...}}, got {type(raw).__name__}")
         unknown = set(raw) - set(cls.__dataclass_fields__)
         if unknown:
-            raise ValueError(f"unknown keys in {path}: {sorted(unknown)}")
+            raise ValueError(f"{path}: unknown keys {sorted(unknown)}")
+        missing = {"scene", "fps"} - set(raw)
+        if missing:
+            raise ValueError(f"{path}: missing {sorted(missing)}")
         meta = cls(**raw)
-        meta.validate()
+        try:
+            meta.validate()
+        except (ValueError, KeyError, TypeError) as e:
+            msg = e.args[0] if isinstance(e, KeyError) and e.args else e
+            raise ValueError(f"{path}: {msg}") from None
         return meta
 
     def save(self, path: str | Path) -> None:
@@ -97,11 +112,26 @@ class Clip:
         folder = Path(folder)
         return cls(path=folder, meta=ClipMeta.load(folder / "clip.json"))
 
+    def require_video(self) -> Path:
+        """``video.mp4``, or a FileNotFoundError that says what is in the folder instead
+        (a phone names its files IMG_1234.MOV or VID_20270115.mp4)."""
+        if self.video.is_file():
+            return self.video
+        others = sorted(p.name for p in self.path.iterdir() if p.suffix.lower() in VIDEO_SUFFIXES)
+        hint = (
+            f"; found {', '.join(others)}: rename it to video.mp4 (convert a .mov with "
+            "ffmpeg -i in.mov -c copy video.mp4)"
+            if others
+            else "; copy the take there as video.mp4"
+        )
+        raise FileNotFoundError(f"{self.path}: no video.mp4{hint}")
+
     def read_factor(self) -> int:
         """How much the frames are shrunk while reading: ``downscale`` from clip.json,
         else the smallest factor that fits the clip in memory (1 for short clips)."""
         from .tracking import choose_factor, video_info
 
+        self.require_video()
         if self.meta.downscale is not None:
             return self.meta.downscale
         n, w, h, _ = video_info(self.video)
@@ -113,7 +143,7 @@ class Clip:
         """(width, height) of the video file, full size."""
         from .tracking import video_info
 
-        return video_info(self.video)[1:3]
+        return video_info(self.require_video())[1:3]
 
     def frames(self):
         """RGB frames from ``start_frame`` (or the first frame when it is not set) to

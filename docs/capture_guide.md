@@ -95,6 +95,11 @@ exposure changed, a slow-motion file whose frame rate doesn't match `clip.json`)
 also writes `check.png` with the tracked path drawn on the first frame. Film again
 while everything is still set up.
 
+A clip it can't check at all is listed with the reason and the others are still
+checked: a typo in `clip.json` (it names the file, the line and the column) or a take
+not yet renamed to `video.mp4` (it names the file it found instead, such as
+`IMG_1234.MOV`).
+
 ## Folder layout
 
 ```
