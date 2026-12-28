@@ -2,6 +2,29 @@
 
 Newest entry first. Each entry: what was done, decisions, what's next.
 
+## 2026-12-28
+Done
+- `tracking.frame_times()`: each frame's time stamp from the file.
+- `check.timing_problems()`: from the release on, warns about frames the phone dropped
+  (gaps over 1.5x the usual spacing: how many, after which frame) and a variable frame
+  rate (spacing varying by over 10 %).
+- The fps check compares `clip.json` with the stamps' usual spacing when it has them.
+  The header's rate is an average, so a clip with dropped frames used to be reported as
+  a slow-motion mismatch.
+- `check.repeated_frames()`: a frame that copies the one before while the object moves
+  (low light: the phone fills a missed frame), so the object seems to stop for a frame.
+- 8 new tests in `tests/test_check.py`, one writes a file with a real gap in its stamps
+  with ffmpeg (skipped without it). Capture guide updated. 232 tests pass, 10 skipped here.
+
+Decisions
+- Only checked from the release on: a gap while the object rests changes nothing in the
+  fit, which starts at the release.
+- The fit still takes frames as evenly spaced. Using the stamps in the loss is left until
+  a real clip shows the problem; the check asks for a new take first.
+
+Next
+- M4: the first real session (clips listed in the 2026-12-26 entry), after exams.
+
 ## 2026-12-27
 Done
 - `ClipMeta.load`: every problem in a `clip.json` is now a `ValueError` that starts with

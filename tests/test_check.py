@@ -185,3 +185,20 @@ def test_the_frame_rate_check_uses_the_time_stamps_over_the_header():
     frames = _clip()
     eight_x = np.arange(len(frames)) / 240.0  # the file really holds 240 frames a second
     assert any("fps" in w for w in _report(frames, file_fps=FPS, times=eight_x).warnings)
+
+
+def test_a_frame_the_phone_repeated_during_the_motion_is_reported():
+    frames = _clip()
+    frames[30] = frames[29]  # the dot seems to stop for one frame
+    rep = _report(frames)
+    assert any("1 frame(s) repeat" in w and "frame 30" in w for w in rep.warnings), rep.warnings
+
+
+def test_an_object_that_has_stopped_is_not_a_repeated_frame():
+    from real2sim.check import repeated_frames
+
+    frames = _clip()
+    frames[40:] = frames[39]  # the dot comes to rest: every frame equals the one before
+    track = track_marker(frames, FPS)
+    assert repeated_frames(frames, track.raw, start=20) == []
+    assert _report(frames).ok

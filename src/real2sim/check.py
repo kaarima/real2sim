@@ -3,7 +3,8 @@
 Runs the clip's tracker and release detection and looks for the usual capture
 mistakes: too little rest before the release, the object lost or leaving the view,
 the phone moving or the exposure changing during the clip, a frame rate in
-``clip.json`` that doesn't match the file, frames dropped or unevenly spaced. It is cheap, so every take can be checked
+``clip.json`` that doesn't match the file, frames dropped, repeated or unevenly
+spaced. It is cheap, so every take can be checked
 on the spot and filmed again if needed.
 """
 
@@ -77,6 +78,25 @@ def timing_problems(
             "frame rate in the camera app if it has one"
         )
     return warnings
+
+
+def repeated_frames(
+    frames: np.ndarray, raw: np.ndarray, start: int = 0, tol: float = 2.0, min_step_px: float = 1.0
+) -> list[int]:
+    """Frames (from ``start`` on) that are a copy of the frame before while the object
+    is moving: no pixel changed by more than ``tol`` grey levels, yet the tracked point
+    ``raw`` moved by over ``min_step_px`` from the frame before to the frame after. A
+    phone does this in low light, filling a frame it missed with the last one, and the
+    object then seems to stop for a frame."""
+    out = []
+    for i in range(max(start, 1), len(frames) - 1):
+        step = raw[i + 1] - raw[i - 1]
+        if not np.all(np.isfinite(step)) or np.linalg.norm(step) <= min_step_px:
+            continue
+        diff = np.abs(frames[i].astype(np.int16) - frames[i - 1].astype(np.int16))
+        if diff.max() <= tol:
+            out.append(i)
+    return out
 
 
 @dataclass
@@ -157,6 +177,12 @@ def check_track(
             warnings.append(f"release not found ({e})")
     if times is not None:
         warnings += timing_problems(times[release or 0 :], first_frame=release or 0)
+    copies = repeated_frames(frames, track.raw, (release or 0) + 1)  # the release frame still rests
+    if copies:
+        warnings.append(
+            f"{len(copies)} frame(s) repeat the one before while the object moves (first: frame "
+            f"{copies[0]}); the phone filled in frames it missed: film again with more light"
+        )
     after = track.found[release:] if release is not None else track.found
     found = float(after.mean()) if len(after) else 0.0
     rest_s = (release or 0) / fps
