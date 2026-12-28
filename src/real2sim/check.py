@@ -3,7 +3,7 @@
 Runs the clip's tracker and release detection and looks for the usual capture
 mistakes: too little rest before the release, the object lost or leaving the view,
 the phone moving or the exposure changing during the clip, a frame rate in
-``clip.json`` that doesn't match the file. It is cheap, so every take can be checked
+``clip.json`` that doesn't match the file, frames dropped or unevenly spaced. It is cheap, so every take can be checked
 on the spot and filmed again if needed.
 """
 
@@ -42,6 +42,41 @@ def phase_shift(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     di = di - h if di > h / 2 else di
     dj = dj - w if dj > w / 2 else dj
     return np.array([dj, di])
+
+
+def timing_problems(
+    times: np.ndarray, max_gap: float = 1.5, max_jitter: float = 0.1, first_frame: int = 0
+) -> list[str]:
+    """Warnings about the frame time stamps ``times`` (seconds, one per frame): frames
+    the phone dropped (a gap over ``max_gap`` times the usual spacing) and a variable
+    frame rate (spacing that varies by more than ``max_jitter``, gaps left out). The fit
+    takes the frames as evenly spaced, so either one bends the motion it sees.
+    ``first_frame`` is the index of ``times[0]`` in the clip, for the frame numbers in
+    the messages."""
+    dt = np.diff(np.asarray(times, float))
+    if len(dt) < 2:
+        return []
+    usual = float(np.median(dt))
+    if usual <= 0:
+        return ["the file's frame time stamps don't increase; re-export the video"]
+    warnings = []
+    gaps = np.flatnonzero(dt > max_gap * usual)
+    if len(gaps):
+        missing = int(sum(round(dt[i] / usual) - 1 for i in gaps))
+        i = int(gaps[0])
+        warnings.append(
+            f"~{missing} frame(s) missing in {len(gaps)} gap(s), the first after frame {first_frame + i} "
+            f"({dt[i]:.3f} s where {usual:.3f} s is usual); the phone dropped frames: film again "
+            "with more light or at a lower resolution"
+        )
+    even = np.delete(dt, gaps)
+    spread = float(np.std(even) / usual) if len(even) > 1 else 0.0
+    if spread > max_jitter:
+        warnings.append(
+            f"frame spacing varies by {100 * spread:.0f} % (variable frame rate); set a fixed "
+            "frame rate in the camera app if it has one"
+        )
+    return warnings
 
 
 @dataclass
@@ -93,15 +128,22 @@ def check_track(
     min_object_px: float = 30.0,
     border_px: float = 3.0,
     factor: int = 1,
+    times: np.ndarray | None = None,
 ) -> ClipReport:
     """Report on ``frames`` tracked as ``track`` (see the module docstring).
 
     ``frames`` may be shrunk by ``factor`` while ``track`` is in full-size pixels (as
     :func:`~real2sim.pipeline.track_frames` returns it); sizes and shifts are reported
-    in full-size pixels."""
+    in full-size pixels. ``times`` are the frames' time stamps in the file (see
+    :func:`~real2sim.tracking.frame_times`); from the release on they are checked for
+    dropped frames and an uneven frame rate."""
     n, h, w = frames.shape[:3]
     h, w = h * factor, w * factor
     warnings: list[str] = []
+    if times is not None and len(times) > 2:
+        # the header's rate is an average: dropped frames pull it down. The usual spacing
+        # between stamps is the rate the phone actually recorded at.
+        file_fps = 1.0 / max(float(np.median(np.diff(times))), 1e-9)
     if file_fps is not None and file_fps > 0 and abs(file_fps - fps) > 0.02 * fps:
         warnings.append(
             f"clip.json says {fps:g} fps but the file plays at {file_fps:g} fps; slow-motion files often "
@@ -113,6 +155,8 @@ def check_track(
             release = detect_motion_start(track.raw)
         except ValueError as e:
             warnings.append(f"release not found ({e})")
+    if times is not None:
+        warnings += timing_problems(times[release or 0 :], first_frame=release or 0)
     after = track.found[release:] if release is not None else track.found
     found = float(after.mean()) if len(after) else 0.0
     rest_s = (release or 0) / fps
@@ -149,14 +193,17 @@ def check_clip(folder: str | Path, write_png: bool = True) -> ClipReport:
     ``check.png`` next to them (first frame, the track drawn in, warnings listed)."""
     from .data import Clip
     from .pipeline import track_frames
-    from .tracking import read_video
+    from .tracking import frame_times, read_video
 
     clip = Clip.open(folder)
     meta = clip.meta
     factor = clip.read_factor()
     frames, file_fps = read_video(clip.video, max_frames=meta.end_frame, factor=factor)
     track = track_frames(frames, meta, factor)
-    report = check_track(frames, meta.fps, track, meta.tracker_name, file_fps, meta.start_frame, factor=factor)
+    times = frame_times(clip.video, max_frames=len(frames))
+    report = check_track(
+        frames, meta.fps, track, meta.tracker_name, file_fps, meta.start_frame, factor=factor, times=times
+    )
     if write_png:
         overlay(frames, track.scaled(1 / factor), report).save(Path(folder) / "check.png")
     return report

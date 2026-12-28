@@ -264,6 +264,23 @@ def read_video(path: str, max_frames: int | None = None, factor: int = 1) -> tup
     return out[:n], float(fps)
 
 
+def frame_times(path: str, max_frames: int | None = None) -> np.ndarray:
+    """Time stamp of each frame in seconds, as stored in the file. A phone that drops
+    frames (low light, a busy processor) or records at a variable frame rate leaves
+    uneven gaps here, while :func:`read_video` hands the frames back as if they were
+    evenly spaced."""
+    import cv2
+
+    cap = cv2.VideoCapture(str(path))
+    if not cap.isOpened():
+        raise FileNotFoundError(path)
+    times: list[float] = []
+    while (max_frames is None or len(times) < max_frames) and cap.grab():
+        times.append(cap.get(cv2.CAP_PROP_POS_MSEC) / 1000.0)
+    cap.release()
+    return np.asarray(times, float)
+
+
 def write_video(frames: np.ndarray, path: str, fps: float) -> None:
     """Write RGB frames to an .mp4 with OpenCV (for round-trip tests and demos)."""
     import cv2

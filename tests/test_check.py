@@ -117,3 +117,71 @@ def test_check_clip_on_a_downscaled_read_reports_full_size_pixels(tmp_path):
     assert rep.ok, rep.warnings
     assert rep.release_frame == 19
     assert rep.size == (frames.shape[2], frames.shape[1])
+
+
+def test_even_frame_times_give_no_timing_warning():
+    from real2sim.check import timing_problems
+
+    assert timing_problems(np.arange(60) / FPS) == []
+    assert timing_problems(np.array([0.0])) == []
+
+
+def test_dropped_frames_are_counted_and_located():
+    from real2sim.check import timing_problems
+
+    times = np.delete(np.arange(60) / FPS, range(20, 25))  # 5 frames dropped after frame 19
+    (msg,) = timing_problems(times)
+    assert "~5 frame(s) missing in 1 gap(s)" in msg and "after frame 19" in msg
+
+
+def test_a_variable_frame_rate_is_reported():
+    from real2sim.check import timing_problems
+
+    rng = np.random.default_rng(0)
+    times = np.cumsum(rng.uniform(0.75, 1.25, 60)) / FPS  # spacing within 25 %, no real gap
+    (msg,) = timing_problems(times)
+    assert "variable frame rate" in msg
+    assert timing_problems(np.array([0.0, 1.0, 1.0, 1.0])) != []  # stamps that don't increase
+
+
+def test_timing_is_only_checked_from_the_release_on():
+    frames = _clip()
+    times = np.arange(len(frames)) / FPS
+    times[5:] += 0.2  # a gap while the dot is still at rest: harmless
+    assert _report(frames, times=times).ok
+    times = np.arange(len(frames)) / FPS
+    times[30:] += 0.2  # a gap during the motion
+    assert any("missing" in w for w in _report(frames, times=times).warnings)
+
+
+def test_check_clip_finds_frames_a_phone_dropped(tmp_path):
+    import shutil
+    import subprocess
+
+    pytest.importorskip("cv2")
+    if shutil.which("ffmpeg") is None:
+        pytest.skip("needs ffmpeg to write a file with a gap in its time stamps")
+    from real2sim.check import check_clip
+    from real2sim.data import ClipMeta
+    from real2sim.tracking import frame_times, write_video
+
+    folder = tmp_path / "slide_03"
+    folder.mkdir()
+    write_video(_clip(), tmp_path / "even.mp4", FPS)
+    assert np.diff(frame_times(tmp_path / "even.mp4")) == pytest.approx(1 / FPS, abs=1e-3)
+    subprocess.run(
+        ["ffmpeg", "-loglevel", "error", "-y", "-i", str(tmp_path / "even.mp4"),
+         "-vf", "select='not(between(n,30,33))'", "-fps_mode", "vfr", "-q:v", "2",
+         str(folder / "video.mp4")],
+        check=True,
+    )
+    ClipMeta(scene="sliding_block", fps=FPS, free=["friction"]).save(folder / "clip.json")
+    rep = check_clip(folder, write_png=False)
+    assert any("~4 frame(s) missing" in w and "after frame 29" in w for w in rep.warnings), rep.warnings
+    assert not any("fps" in w for w in rep.warnings)  # the header's average rate dropped, the real one didn't
+
+
+def test_the_frame_rate_check_uses_the_time_stamps_over_the_header():
+    frames = _clip()
+    eight_x = np.arange(len(frames)) / 240.0  # the file really holds 240 frames a second
+    assert any("fps" in w for w in _report(frames, file_fps=FPS, times=eight_x).warnings)

@@ -91,8 +91,9 @@ python experiments/check_session.py data/real/<session>
 It runs the clip's tracker and prints, per clip, where the release is, how long the
 object rested before it, how much of the motion was tracked, and warnings for the usual
 mistakes (too little rest, the object lost or leaving the image, the phone moved, the
-exposure changed, a slow-motion file whose frame rate doesn't match `clip.json`). It
-also writes `check.png` with the tracked path drawn on the first frame. Film again
+exposure changed, a slow-motion file whose frame rate doesn't match `clip.json`,
+frames the phone dropped or spaced unevenly, which it reads from the file's time
+stamps). It also writes `check.png` with the tracked path drawn on the first frame. Film again
 while everything is still set up.
 
 A clip it can't check at all is listed with the reason and the others are still

@@ -1,8 +1,9 @@
 """Check every recorded clip of a session (or one clip folder) right after filming.
 
 For each clip: the tracker from clip.json, the release, time at rest, how much of the
-motion was tracked, whether the phone moved or the exposure changed, and a check.png
-next to the video with the tracked path drawn on the first frame. Film a take again
+motion was tracked, whether the phone moved or the exposure changed, frames the phone
+dropped or spaced unevenly, and a check.png next to the video with the tracked path
+drawn on the first frame. Film a take again
 when it prints a warning. A clip that can't be checked at all (a typo in clip.json, no
 video.mp4) is reported with the reason, and the other clips are still checked.
 
