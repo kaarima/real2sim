@@ -15,8 +15,9 @@ REST = 15  # frames at rest before the push, as the capture guide asks
 SUBFRAME = 0.4  # the release happens 0.4 frame after the last rest frame
 
 
-def _draw_clip(folder, truth, n_motion=31, radius=5):
-    """A phone-like clip: the block sits still, then is pushed (between two frames)."""
+def _draw_clip(folder, truth, n_motion=31, radius=5, repeat=None):
+    """A phone-like clip: the block sits still, then is pushed (between two frames).
+    ``repeat``: a frame the phone filled with a copy of the one before."""
     from real2sim.tracking import write_video
 
     scene = get_scene("sliding_block")
@@ -29,6 +30,8 @@ def _draw_clip(folder, truth, n_motion=31, radius=5):
     frames = np.full((n, H, W, 3), 170, np.uint8)
     for f, (u, v) in zip(frames, px):
         f[(xx - u) ** 2 + (yy - v) ** 2 <= radius**2] = (220, 30, 30)
+    if repeat is not None:
+        frames[repeat] = frames[repeat - 1]
     folder.mkdir(parents=True)
     write_video(frames, folder / "video.mp4", FPS)
     return px
@@ -309,3 +312,18 @@ def test_run_clip_fits_a_clip_with_dropped_frames_by_its_time_stamps(tmp_path):
     assert res.to_dict()["uneven_frames"]
     assert res.calibration.params["friction"] == pytest.approx(0.5, rel=0.03)
     assert res.calibration.params["initial_velocity"] == pytest.approx(2.4, rel=0.03)
+
+
+def test_run_clip_leaves_out_a_frame_the_phone_repeated(tmp_path):
+    pytest.importorskip("cv2")
+    from real2sim.pipeline import run_clip
+
+    folder = tmp_path / "slide_01"
+    _draw_clip(folder, {"friction": 0.5, "initial_velocity": 2.4}, repeat=REST + 4)
+    ClipMeta(scene="sliding_block", fps=FPS, free=["friction", "initial_velocity"]).save(folder / "clip.json")
+    res = run_clip(folder, get_scene("sliding_block").default_camera, max_evals=400)
+    raw = res.calibration.track.raw
+    assert np.isnan(raw[REST + 4 - res.release_frame]).all()
+    assert np.isfinite(np.delete(raw, REST + 4 - res.release_frame, axis=0)).all()
+    assert res.calibration.params["friction"] == pytest.approx(0.5, rel=0.03)
+    assert res.calibration.rmse_px < 1.0

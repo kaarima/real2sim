@@ -12,7 +12,7 @@ import numpy as np
 from .appearance import track_object
 from .background import track_moving
 from .calib import SceneView
-from .check import timing_problems
+from .check import repeated_frames, timing_problems
 from .data import Clip, ClipMeta, find_clips
 from .identify import (
     TIME_OFFSET,
@@ -243,15 +243,22 @@ def _track_clip(clip: Clip, rest_frames: int = 10) -> tuple[Track, int, bool, tu
     """Track a clip's object with the tracker ``clip.json`` asks for (the marker by
     default, its look when ``point`` is given, or the background subtraction) and find
     its release: (track from the release on, release
-    frame, whether it was detected, (width, height))."""
+    frame, whether it was detected, (width, height)). Frames the phone repeated during
+    the motion (:func:`~real2sim.check.repeated_frames`) are NaN in the track."""
     meta = clip.meta
     factor = clip.read_factor()
     frames, _ = read_video(clip.video, max_frames=meta.end_frame, factor=factor)
     w, h = clip.size()
     track = track_frames(frames, meta, factor)
-    del frames
     detected = meta.start_frame is None
     start = detect_motion_start(track.raw, rest_frames=rest_frames) if detected else meta.start_frame
+    # a frame the phone filled with a copy of the one before shows the object where it was
+    # a frame earlier: leave it out of the fit, as if the object was lost there
+    copies = repeated_frames(frames, track.raw, start + 1)
+    del frames
+    if copies:
+        track = Track(raw=track.raw.copy(), filtered=track.filtered, area=track.area)
+        track.raw[copies] = np.nan
     return track.slice(start), int(start), detected, (w, h)
 
 
