@@ -202,3 +202,20 @@ def test_an_object_that_has_stopped_is_not_a_repeated_frame():
     track = track_marker(frames, FPS)
     assert repeated_frames(frames, track.raw, start=20) == []
     assert _report(frames).ok
+
+
+def test_a_repeated_frame_is_found_in_a_compressed_file(tmp_path):
+    """The copy decodes a few grey levels off the frame it copies."""
+    pytest.importorskip("cv2")
+    from real2sim.check import check_clip
+    from real2sim.data import ClipMeta
+    from real2sim.tracking import write_video
+
+    folder = tmp_path / "slide_01"
+    folder.mkdir()
+    frames = _clip()
+    frames[30] = frames[29]
+    write_video(frames, folder / "video.mp4", FPS)
+    ClipMeta(scene="sliding_block", fps=FPS, free=["friction"]).save(folder / "clip.json")
+    rep = check_clip(folder, write_png=False)
+    assert any("1 frame(s) repeat" in w and "frame 30" in w for w in rep.warnings), rep.warnings

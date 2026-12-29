@@ -82,13 +82,15 @@ def timing_problems(
 
 
 def repeated_frames(
-    frames: np.ndarray, raw: np.ndarray, start: int = 0, tol: float = 2.0, min_step_px: float = 1.0
+    frames: np.ndarray, raw: np.ndarray, start: int = 0, tol: float = 10.0, min_step_px: float = 1.0
 ) -> list[int]:
     """Frames (from ``start`` on) that are a copy of the frame before while the object
     is moving: no pixel changed by more than ``tol`` grey levels, yet the tracked point
     ``raw`` moved by over ``min_step_px`` from the frame before to the frame after. A
     phone does this in low light, filling a frame it missed with the last one, and the
-    object then seems to stop for a frame."""
+    object then seems to stop for a frame. ``tol`` leaves room for the file's compression:
+    a copy decodes a few grey levels off the frame it copies (5 for an mp4v file), while
+    a frame where the object moved differs by far more around it."""
     out = []
     for i in range(max(start, 1), len(frames) - 1):
         step = raw[i + 1] - raw[i - 1]
