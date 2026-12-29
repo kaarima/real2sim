@@ -96,6 +96,11 @@ frames the phone dropped or spaced unevenly, which it reads from the file's time
 stamps, and frames it repeated to fill a gap). It also writes `check.png` with the tracked path drawn on the first frame. Film again
 while everything is still set up.
 
+A take with a few dropped frames or an uneven frame rate can still be used: the fit
+places each frame at its time stamp instead of taking them as evenly spaced
+(`fit.json` then says `"uneven_frames": true`). A new take is still better, since a
+dropped frame hides the motion it would have shown.
+
 A clip it can't check at all is listed with the reason and the others are still
 checked: a typo in `clip.json` (it names the file, the line and the column) or a take
 not yet renamed to `video.mp4` (it names the file it found instead, such as

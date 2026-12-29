@@ -272,3 +272,40 @@ def test_run_clip_fits_a_plain_can_from_its_centre(tmp_path):
     assert res.calibration.problem.target == "center"
     assert res.calibration.params["rolling_friction"] == pytest.approx(0.005, rel=0.05)
     assert res.calibration.params["initial_velocity"] == pytest.approx(1.4, rel=0.02)
+
+
+def test_clip_times_only_for_uneven_frames_and_at_the_clip_json_rate():
+    from real2sim.pipeline import clip_times
+
+    even = 3.0 + np.arange(20) / 30
+    assert clip_times(even, 30) is None
+    gap = np.delete(even, [8, 9])  # the phone dropped 2 frames
+    assert clip_times(gap, 30) == pytest.approx(np.delete(np.arange(20), [8, 9]) / 30)
+    # slow motion: filmed at 240 fps, the file plays at 30
+    assert clip_times(gap, 240) == pytest.approx(np.delete(np.arange(20), [8, 9]) / 240)
+    assert clip_times(np.r_[even[:5], even[4:]], 30) is None  # stamps that don't increase
+
+
+def test_run_clip_fits_a_clip_with_dropped_frames_by_its_time_stamps(tmp_path):
+    import shutil
+    import subprocess
+
+    pytest.importorskip("cv2")
+    if shutil.which("ffmpeg") is None:
+        pytest.skip("needs ffmpeg to write a file with a gap in its time stamps")
+    from real2sim.pipeline import run_clip
+
+    folder = tmp_path / "slide_01"
+    _draw_clip(tmp_path / "even", {"friction": 0.5, "initial_velocity": 2.4})
+    folder.mkdir()
+    subprocess.run(  # drop 3 frames early in the slide
+        ["ffmpeg", "-loglevel", "error", "-y", "-i", str(tmp_path / "even" / "video.mp4"),
+         "-vf", f"select='not(between(n,{REST + 3},{REST + 5}))'", "-fps_mode", "vfr", "-q:v", "2",
+         str(folder / "video.mp4")],
+        check=True,
+    )
+    ClipMeta(scene="sliding_block", fps=FPS, free=["friction", "initial_velocity"]).save(folder / "clip.json")
+    res = run_clip(folder, get_scene("sliding_block").default_camera, max_evals=400)
+    assert res.to_dict()["uneven_frames"]
+    assert res.calibration.params["friction"] == pytest.approx(0.5, rel=0.03)
+    assert res.calibration.params["initial_velocity"] == pytest.approx(2.4, rel=0.03)

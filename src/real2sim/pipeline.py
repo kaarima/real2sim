@@ -12,6 +12,7 @@ import numpy as np
 from .appearance import track_object
 from .background import track_moving
 from .calib import SceneView
+from .check import timing_problems
 from .data import Clip, ClipMeta, find_clips
 from .identify import (
     TIME_OFFSET,
@@ -25,7 +26,7 @@ from .identify import (
     laplace,
 )
 from .scenes import CameraSpec, Scene, get_scene
-from .tracking import ColorSpec, Track, detect_motion_start, read_video, track_marker
+from .tracking import ColorSpec, Track, detect_motion_start, frame_times, read_video, track_marker
 
 
 @dataclass
@@ -80,14 +81,16 @@ def calibrate_from_track(
     seed: int = 0,
     curriculum: Sequence[float] | None = None,
     target: str | None = None,
+    times: np.ndarray | None = None,
 ) -> Calibration:
     """Fit ``free`` parameters to an existing pixel track (see :func:`calibrate_from_frames`).
 
     ``curriculum`` (e.g. ``(0.4, 0.7, 1.0)``) fits growing prefixes of the track first,
     which helps for bounces and other contact-rich motions. ``target`` names the scene's
-    site that the track follows (e.g. a rolling can's ``"center"``).
+    site that the track follows (e.g. a rolling can's ``"center"``). ``times`` are the
+    frames' times when they are unevenly spaced (:func:`clip_times`).
     """
-    problem = make_problem(track, fps, scene, camera, free, fixed, image_size, loss, target)
+    problem = make_problem(track, fps, scene, camera, free, fixed, image_size, loss, target, times)
     if curriculum:
         result = identify_curriculum(problem, curriculum, max_evals=max_evals, restarts=restarts, seed=seed)
     else:
@@ -106,8 +109,10 @@ def make_problem(
     image_size: tuple[int, int] | None = None,
     loss: str = "position",
     target: str | None = None,
+    times: np.ndarray | None = None,
 ) -> Problem:
-    """The fitting problem for a pixel track, in the simulator's ideal camera."""
+    """The fitting problem for a pixel track, in the simulator's ideal camera. ``times``:
+    each frame's time when the frames are unevenly spaced, else ``None`` (i / fps)."""
     observed = track.raw
     if isinstance(camera, SceneView):
         if image_size is not None and tuple(image_size) != camera.image_size:
@@ -126,6 +131,7 @@ def make_problem(
         camera=camera,
         image_size=tuple(image_size),
         target=target,
+        times=times,
     )
 
 
@@ -156,6 +162,7 @@ class ClipFit:
             "unidentified": post.unidentified,
             "rmse_px": cal.rmse_px,
             "frames_used": int(len(cal.track.raw)),
+            "uneven_frames": cal.problem.times is not None,
             "frames_tracked": int(cal.track.found.sum()),
             "release_frame": self.release_frame,
             "release_detected": self.detected,
@@ -186,8 +193,10 @@ def run_clip(
     free = list(meta.free)
     if fit_time_offset and TIME_OFFSET not in free:
         free.append(TIME_OFFSET)
+    times = _release_times(clip, start, len(track.raw))
     cal = calibrate_from_track(
-        track, meta.fps, get_scene(meta.scene), camera, free, meta.known, image_size=(w, h), target=meta.target, **fit
+        track, meta.fps, get_scene(meta.scene), camera, free, meta.known, image_size=(w, h), target=meta.target,
+        times=times, **fit,
     )
     return ClipFit(clip=clip, calibration=cal, release_frame=int(start), detected=detected)
 
@@ -206,6 +215,28 @@ def track_frames(frames: np.ndarray, meta: ClipMeta, factor: int = 1) -> Track:
     else:  # no marker, small or plain object, phone on a tripod: subtract the empty scene
         track = track_moving(frames, meta.fps, point, keep_offset=point is not None)
     return track.scaled(factor) if factor != 1 else track
+
+
+def clip_times(stamps: np.ndarray, fps: float) -> np.ndarray | None:
+    """Frame times (s, the first at 0) for a fit, from the file's time stamps of the frames
+    it uses, or ``None`` when the frames are evenly spaced and ``i / fps`` will do.
+
+    The stamps are scaled so that their usual spacing is ``1 / fps`` (``clip.json``'s
+    rate): a slow-motion file plays at 30 fps but was filmed at 240, and the stamps only
+    tell where the phone dropped a frame or changed its rate. Stamps that don't increase
+    give ``None`` too (``check_clip`` reports them)."""
+    stamps = np.asarray(stamps, float)
+    dt = np.diff(stamps)
+    if len(dt) < 2 or np.any(dt <= 0) or not timing_problems(stamps):
+        return None
+    return (stamps - stamps[0]) / (float(np.median(dt)) * fps)
+
+
+def _release_times(clip: Clip, start: int, n: int) -> np.ndarray | None:
+    """:func:`clip_times` for the ``n`` frames from ``start`` on, ``None`` if the file
+    gives no time stamp for each of them."""
+    stamps = frame_times(clip.video, max_frames=start + n)[start:]
+    return clip_times(stamps, clip.meta.fps) if len(stamps) == n else None
 
 
 def _track_clip(clip: Clip, rest_frames: int = 10) -> tuple[Track, int, bool, tuple[int, int]]:
@@ -312,7 +343,9 @@ def run_object(
         free = list(clip.meta.free)
         if fit_time_offset and TIME_OFFSET not in free:
             free.append(TIME_OFFSET)
-        problems.append(make_problem(track, clip.meta.fps, scene, camera, free, clip.meta.known, size, loss, clip.meta.target))
+        times = _release_times(clip, start, len(track.raw))
+        meta = clip.meta
+        problems.append(make_problem(track, meta.fps, scene, camera, free, meta.known, size, loss, meta.target, times))
         tracks.append(track)
         starts.append(start)
         detected.append(det)

@@ -51,7 +51,8 @@ def timing_problems(
     """Warnings about the frame time stamps ``times`` (seconds, one per frame): frames
     the phone dropped (a gap over ``max_gap`` times the usual spacing) and a variable
     frame rate (spacing that varies by more than ``max_jitter``, gaps left out). The fit
-    takes the frames as evenly spaced, so either one bends the motion it sees.
+    then places each frame at its stamp (:func:`~real2sim.pipeline.clip_times`), but a
+    dropped frame still hides the motion it would have shown.
     ``first_frame`` is the index of ``times[0]`` in the clip, for the frame numbers in
     the messages."""
     dt = np.diff(np.asarray(times, float))
