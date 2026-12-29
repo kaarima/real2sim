@@ -2,6 +2,29 @@
 
 Newest entry first. Each entry: what was done, decisions, what's next.
 
+## 2026-12-29
+Done
+- `Problem(times=...)`: the fit samples the sim at each frame's own time, and the velocity
+  loss differentiates with those times. On a slide with 3 dropped frames, treating the
+  frames as evenly spaced gives friction 0.72 for a true 0.45; with the times, 0.45.
+- `pipeline.clip_times()`: the file's stamps, scaled so the usual spacing is `clip.json`'s
+  rate (slow-motion files still work). `run_clip` and `run_object` use them when the check
+  finds dropped frames or an uneven rate; `fit.json` says `"uneven_frames"`.
+- `check.repeated_frames()` missed every copy in an encoded file: a copy decodes about 5 grey
+  levels off the frame it copies, and the limit was 2. Now 10.
+- A repeated frame is left out of the fit (NaN in the track), since it shows the object a
+  frame late.
+- 8 new tests (one writes a file with a real gap with ffmpeg). Capture guide: such a take
+  can still be used. 240 tests pass, 10 skipped here.
+
+Decisions
+- Stamps are used only when the frames are uneven, so every clip with even frames fits
+  exactly as before.
+- A new take is still advised: a dropped frame hides the motion it would have shown.
+
+Next
+- M4: the first real session (clips listed in the 2026-12-26 entry), after exams.
+
 ## 2026-12-28
 Done
 - `tracking.frame_times()`: each frame's time stamp from the file.
