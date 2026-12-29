@@ -266,3 +266,39 @@ def test_laplace_profiles_out_each_clips_start():
     lo, hi = post.interval("damping")
     assert lo <= 0.03 <= hi and hi / lo < 10
     assert post.std["initial_angle[0]"] < 0.05  # the start keeps a small variance of its own
+
+
+def _dropped_frames_clip(truth):
+    """A 30 fps slide whose phone dropped 3 frames after the 6th: (positions, times)."""
+    fine = get_scene("sliding_block").rollout(truth, duration=1.0, fps=120).pos
+    idx = np.r_[0:24:4, 36:120:4]
+    return fine[idx], idx / 120
+
+
+def test_frame_times_fit_a_clip_with_dropped_frames():
+    scene = get_scene("sliding_block")
+    truth = {"friction": 0.45, "initial_velocity": 2.6}
+    obs, t = _dropped_frames_clip(truth)
+    free = ["friction", "initial_velocity"]
+    res = identify(Problem(scene, obs, free=free, fps=30, times=t), seed=0, max_evals=400, target_loss=1e-9)
+    assert res.estimate["friction"] == pytest.approx(0.45, rel=0.01)
+    assert res.estimate["initial_velocity"] == pytest.approx(2.6, rel=0.01)
+    # taken as evenly spaced, the same frames give a slide that's too fast and too short
+    even = identify(Problem(scene, obs, free=free, fps=30), seed=0, max_evals=400, target_loss=1e-9)
+    assert even.estimate["friction"] > 0.5
+
+
+def test_frame_times_with_time_offset_and_velocity_loss():
+    scene = get_scene("sliding_block")
+    truth = {"friction": 0.3, "initial_velocity": 2.0}
+    obs, t = _dropped_frames_clip(truth)
+    p = Problem(scene, obs, free=["friction", "initial_velocity", "time_offset"], fps=30, times=t + 5.0, loss="pos+vel")
+    assert p.frame_times[0] == 0.0  # the stamps are moved to start at the first frame
+    assert p(p.to_unit({**truth, "time_offset": 0.0})) < 1e-8
+    assert p.prefix(0.5).times == pytest.approx(p.times[: len(p.prefix(0.5).observed)])
+
+
+@pytest.mark.parametrize("times", [np.arange(5) / 30, np.array([0, 0.1, 0.1, 0.2, 0.3, 0.4])])
+def test_frame_times_must_match_and_increase(times):
+    with pytest.raises(ValueError):
+        Problem(get_scene("sliding_block"), np.zeros((6, 3)), free=["friction"], times=times)

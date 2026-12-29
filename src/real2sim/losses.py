@@ -43,12 +43,13 @@ def trajectory_error(real, sim) -> float:
     return float(np.sqrt(position_loss(sim, real)))
 
 
-def finite_difference(x, dt: float) -> np.ndarray:
-    """Central differences (one-sided at the ends); same length as ``x``."""
+def finite_difference(x, dt) -> np.ndarray:
+    """Central differences (one-sided at the ends); same length as ``x``. ``dt`` is the
+    frame spacing, or an array with each frame's time for unevenly spaced frames."""
     return np.gradient(_as2d(x), dt, axis=0)
 
 
-def velocity_loss(sim, obs, dt: float) -> float:
+def velocity_loss(sim, obs, dt) -> float:
     """Mean squared velocity error. Sensitive to timing of impacts and stops."""
     return position_loss(finite_difference(sim, dt), finite_difference(obs, dt))
 

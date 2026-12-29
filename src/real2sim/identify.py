@@ -12,6 +12,10 @@ Besides the scene's own parameters, ``free`` may contain ``"time_offset"``: the 
 before the release and positive when it starts after it. A real
 clip's first frame never falls exactly on the release, and at 30 fps half a frame of
 mismatch is enough to bias a fitted velocity or drop height.
+
+Frames are taken as evenly spaced at ``fps`` unless the problem is given ``times``: the
+time of each observed frame (seconds), as the video file stamps them. A phone that drops
+frames or films at a variable rate then still lines up with the sim, frame by frame.
 """
 
 from __future__ import annotations
@@ -41,11 +45,19 @@ class Problem:
     image_size: tuple[int, int] = (640, 480)
     max_offset_frames: float = 1.0  # search range of "time_offset", in frames
     target: str | None = None  # site the observations follow (scene.targets); None: scene.tracked
+    times: np.ndarray | None = None  # time of each observed frame (s); None: i / fps
 
     def __post_init__(self):
         self.observed = np.asarray(self.observed, float)
         self.specs = [self._spec(n) for n in self.free]
-        self.duration = (len(self.observed) - 1) / self.fps
+        if self.times is not None:
+            t = np.asarray(self.times, float)
+            if t.shape != (len(self.observed),):
+                raise ValueError(f"{len(t)} frame times for {len(self.observed)} observed frames")
+            if np.any(np.diff(t) <= 0):
+                raise ValueError("frame times must increase")
+            self.times = t - t[0]  # the first observed frame is t = 0 (before time_offset)
+        self.duration = (len(self.observed) - 1) / self.fps if self.times is None else float(self.times[-1])
         if self.observed.shape[1] == 2 and self.camera is None:
             raise ValueError("pixel observations need the camera")
         self.scene.site(self.target)  # raise early on a site the scene doesn't have
@@ -70,7 +82,7 @@ class Problem:
     def predict(self, params: Mapping[str, float]) -> np.ndarray:
         params = dict(params)
         offset = params.pop(TIME_OFFSET, 0.0)
-        if offset == 0.0:
+        if offset == 0.0 and self.times is None:
             pos = self.scene.rollout(params, duration=self.duration, fps=self.fps, target=self.target).pos
         else:
             pos = self._shifted(params, offset)
@@ -80,14 +92,24 @@ class Problem:
         return pos
 
     def _shifted(self, params: Mapping[str, float], offset: float, oversample: int = 8) -> np.ndarray:
-        """Positions at t_i = i / fps + offset. The sim is sampled ``oversample`` times
-        per frame and interpolated linearly; before t = 0 the object is at its start."""
+        """Positions at the frame times plus ``offset``. The sim is sampled ``oversample``
+        times per frame and interpolated linearly; before t = 0 the object is at its start."""
         dt = self.scene.timestep
         substeps = max(1, int(1.0 / (oversample * self.fps * dt)))  # sample on whole physics steps
         duration = self.duration + abs(offset) + 1 / self.fps
         traj = self.scene.rollout(params, duration=duration, fps=1.0 / (substeps * dt), target=self.target)
-        t = np.arange(len(self.observed)) / self.fps + offset
+        t = self.frame_times + offset
         return np.stack([np.interp(t, traj.t, traj.pos[:, k]) for k in range(3)], axis=1)
+
+    @property
+    def frame_times(self) -> np.ndarray:
+        """Time of each observed frame (s), the first at 0."""
+        return np.arange(len(self.observed)) / self.fps if self.times is None else self.times
+
+    @property
+    def step(self) -> float | np.ndarray:
+        """The frame spacing the losses differentiate with: 1 / fps, or the frame times."""
+        return 1.0 / self.fps if self.times is None else self.times
 
     def __call__(self, u: Sequence[float]) -> float:
         self.n_evals += 1
@@ -97,7 +119,7 @@ class Problem:
             return float("inf")
         if not np.all(np.isfinite(pred)):
             return float("inf")
-        return LOSSES[self.loss](pred, self.observed, 1.0 / self.fps)
+        return LOSSES[self.loss](pred, self.observed, self.step)
 
 
     def residuals(self, u: Sequence[float]) -> np.ndarray:
@@ -118,7 +140,7 @@ class Problem:
         from dataclasses import replace
 
         m = max(3, int(round(fraction * len(self.observed))))
-        return replace(self, observed=self.observed[:m])
+        return replace(self, observed=self.observed[:m], times=None if self.times is None else self.times[:m])
 
 
 def clip_name(name: str, clip: int) -> str:
@@ -203,7 +225,7 @@ class JointProblem:
             if not np.all(np.isfinite(pred)):
                 return float("inf")
             n = int(np.all(np.isfinite(p.observed), axis=1).sum())
-            total += n * LOSSES[p.loss](pred, p.observed, 1.0 / p.fps)
+            total += n * LOSSES[p.loss](pred, p.observed, p.step)
             frames += n
         return total / max(frames, 1)
 
