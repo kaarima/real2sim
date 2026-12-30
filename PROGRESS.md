@@ -2,6 +2,26 @@
 
 Newest entry first. Each entry: what was done, decisions, what's next.
 
+## 2026-12-30
+Done
+- `Scene.rollout` at a frame rate whose spacing is not a whole number of physics steps.
+  1/240 s is 2.5 steps of 1/600 s; the rollout rounded to 2, so for a 240 fps slow-motion
+  clip (the capture guide asks for one where the phone has it) the sim covered only 80 %
+  of the video's time. On a synthetic 240 fps slide, friction came out 0.70 for a true
+  0.45. Now the rollout steps past each frame time and interpolates the tracked point:
+  0.45. Slides, rolls and the pendulum were hit; the ball (1/2400 s steps) was not.
+- Frame rates that divide the step (30, 60, 120) take the old path, so their fits are
+  unchanged.
+- 10 new tests (240, 1000 and 29.97 fps on three scenes; a 240 fps fit). The OpenGL
+  tests ran here today too: 260 passed, none skipped.
+
+Decisions
+- The rendered state at such a frame is the step just before it (at most 1/600 s off);
+  only the tracked point, which the fit uses, is interpolated.
+
+Next
+- M4: the first real session (clips listed in the 2026-12-26 entry), after exams.
+
 ## 2026-12-29
 Done
 - `Problem(times=...)`: the fit samples the sim at each frame's own time, and the velocity
