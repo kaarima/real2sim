@@ -281,22 +281,46 @@ class Scene:
         duration = self.default_duration if duration is None else duration
         model, data, p = self.build(params)
         site = model.site(self.site(target)).id
-        substeps = max(1, round(1.0 / (fps * model.opt.timestep)))
         n = int(round(duration * fps)) + 1
         t = np.empty(n)
         pos = np.empty((n, 3))
         qpos = np.empty((n, model.nq))
-        for i in range(n):
-            if i > 0:
-                for _ in range(substeps):
+        ratio = 1.0 / (fps * self.timestep)
+        substeps = round(ratio)
+        if substeps >= 1 and abs(ratio - substeps) < 1e-6:
+            for i in range(n):
+                if i > 0:
+                    for _ in range(substeps):
+                        self._step(model, data, p)
+                    # mj_step leaves site_xpos at the pre-integration state: refresh it
+                    mujoco.mj_kinematics(model, data)
+                t[i] = data.time
+                pos[i] = data.site_xpos[site]
+                qpos[i] = data.qpos
+                if on_frame is not None:
+                    on_frame(model, data)
+        else:
+            # the frame spacing is not a whole number of steps (240 fps against 1/600 s
+            # steps, 29.97 fps): step past each frame time and interpolate the tracked
+            # point between the two steps around it; the state is the step just before
+            mujoco.mj_kinematics(model, data)
+            t0, p0, q0 = data.time, data.site_xpos[site].copy(), data.qpos.copy()
+            for i in range(n):
+                ti = i / fps
+                while data.time < ti - 1e-12:
+                    t0, p0, q0 = data.time, data.site_xpos[site].copy(), data.qpos.copy()
                     self._step(model, data, p)
-                # mj_step leaves site_xpos at the pre-integration state: refresh it
-                mujoco.mj_kinematics(model, data)
-            t[i] = data.time
-            pos[i] = data.site_xpos[site]
-            qpos[i] = data.qpos
-            if on_frame is not None:
-                on_frame(model, data)
+                    mujoco.mj_kinematics(model, data)
+                if data.time - t0 > 0 and ti < data.time:
+                    a = (ti - t0) / (data.time - t0)
+                    pos[i] = (1 - a) * p0 + a * data.site_xpos[site]
+                    qpos[i] = q0 if a < 0.5 else data.qpos
+                else:
+                    pos[i] = data.site_xpos[site]
+                    qpos[i] = data.qpos
+                t[i] = ti
+                if on_frame is not None:
+                    on_frame(model, data)
         return Trajectory(t=t, pos=pos, qpos=qpos, scene=self.name, params=dict(p))
 
 

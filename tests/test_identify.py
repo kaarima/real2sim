@@ -302,3 +302,17 @@ def test_frame_times_with_time_offset_and_velocity_loss():
 def test_frame_times_must_match_and_increase(times):
     with pytest.raises(ValueError):
         Problem(get_scene("sliding_block"), np.zeros((6, 3)), free=["friction"], times=times)
+
+
+def test_slow_motion_slide_at_240_fps_recovers_friction():
+    """The capture guide asks for 240 fps where the phone has it. 1/240 s is 2.5 physics
+    steps, and the sim used to step 2 per frame: it covered only 80 % of the video's time and the
+    fit gave friction 0.70 for a true 0.45."""
+    scene = get_scene("sliding_block")
+    truth = {"friction": 0.45, "initial_velocity": 2.4}
+    fine = scene.rollout(truth, duration=1.01, fps=1.0 / scene.timestep)
+    t = np.arange(241) / 240
+    observed = np.stack([np.interp(t, fine.t, fine.pos[:, k]) for k in range(3)], axis=1)
+    result = identify(Problem(scene, observed, fps=240, free=list(truth)), max_evals=300, restarts=0)
+    assert result.params["friction"] == pytest.approx(0.45, rel=0.01)
+    assert result.params["initial_velocity"] == pytest.approx(2.4, rel=0.01)

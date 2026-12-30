@@ -197,3 +197,20 @@ def test_unknown_target_is_rejected():
         get_scene("rolling_cylinder").site("rim")
     with pytest.raises(ValueError):
         get_scene("pendulum").rollout(duration=0.1, target="center")
+
+
+@pytest.mark.parametrize("name", ["sliding_block", "pendulum", "bouncing_ball"])
+@pytest.mark.parametrize("fps", [240, 1000, 29.97])
+def test_rollout_samples_at_the_frame_times_when_fps_does_not_divide_the_step(name, fps):
+    """A 240 fps slow-motion clip: 1/240 s is 2.5 physics steps of 1/600 s. Frame i must
+    still be the state at i / fps, not at a whole number of steps (the sim then covered only
+    80 % of the video's time)."""
+    scene = get_scene(name)
+    traj = scene.rollout(duration=0.4, fps=fps)
+    n = int(round(0.4 * fps)) + 1
+    assert len(traj.t) == n
+    assert traj.t == pytest.approx(np.arange(n) / fps, abs=1e-9)
+    fine = scene.rollout(duration=0.41, fps=1.0 / scene.timestep)
+    for k in range(3):
+        ref = np.interp(traj.t, fine.t, fine.pos[:, k])
+        assert traj.pos[:, k] == pytest.approx(ref, abs=1e-6)
