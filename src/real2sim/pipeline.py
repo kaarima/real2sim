@@ -27,6 +27,7 @@ from .identify import (
 )
 from .scenes import CameraSpec, Scene, get_scene
 from .tracking import ColorSpec, Track, detect_motion_start, frame_times, read_video, track_marker
+from .validate import HeldOut, predict_heldout
 
 
 @dataclass
@@ -401,3 +402,69 @@ def run_session(
             (clip.path / "fit.json").write_text(json.dumps(obj.clip_dict(i), indent=2) + "\n")
         results.append(obj)
     return results
+
+
+@dataclass
+class HeldOutClip:
+    """A recorded clip predicted by physics calibrated on the object's other clips."""
+
+    clip: Clip
+    calibrated_on: list[Clip]
+    release_frame: int
+    calibrated: HeldOut  # with the physics fitted on ``calibrated_on``
+    default: HeldOut  # with the scene's default physics (an uncalibrated simulator)
+
+    def to_dict(self) -> dict:
+        cal, dft = self.calibrated, self.default
+        return {
+            "scene": self.clip.meta.scene,
+            "object": self.clip.meta.object,
+            "calibrated_on": [c.path.name for c in self.calibrated_on],
+            "physics": cal.physics,
+            "start": cal.start,
+            "warmup_frames": cal.warmup_frames,
+            "frames_used": int(len(cal.observed)),
+            "release_frame": self.release_frame,
+            "rmse_warmup_px": cal.rmse_warmup,
+            "rmse_future_px": cal.rmse_future,
+            "final_error_px": cal.final_error,
+            "default_physics": dft.physics,
+            "default_rmse_future_px": dft.rmse_future,
+            "default_final_error_px": dft.final_error,
+        }
+
+
+def run_heldout(
+    clips: Sequence[Clip | str | Path],
+    heldout: Clip | str | Path,
+    camera: CameraSpec | SceneView,
+    *,
+    warmup: float = 0.25,
+    rest_frames: int = 10,
+    start_evals: int = 400,
+    seed: int = 0,
+    **fit,
+) -> HeldOutClip:
+    """Calibrate on ``clips`` (:func:`run_object`), then predict the ``heldout`` clip of the
+    same object: its start is fitted on its first ``warmup`` fraction with the physics
+    fixed, the rest of it is a pure prediction (:func:`~real2sim.validate.predict_heldout`).
+    The same is done with the scene's default physics, the number to beat.
+    ``fit`` goes to :func:`run_object`."""
+    held = heldout if isinstance(heldout, Clip) else Clip.open(heldout)
+    obj = run_object(clips, camera, rest_frames=rest_frames, seed=seed, **fit)
+    if held.meta.scene != obj.clips[0].meta.scene:
+        raise ValueError(f"held-out clip is a {held.meta.scene}, the others a {obj.clips[0].meta.scene}")
+    if any(c.path.resolve() == held.path.resolve() for c in obj.clips):
+        raise ValueError(f"{held.path.name} is among the clips it would be calibrated on")
+    scene = get_scene(held.meta.scene)
+    track, start, _, size = _track_clip(held, rest_frames)
+    free = list(held.meta.free)
+    if TIME_OFFSET not in free:
+        free.append(TIME_OFFSET)
+    times = _release_times(held, start, len(track.raw))
+    meta = held.meta
+    problem = make_problem(track, meta.fps, scene, camera, free, meta.known, size, fit.get("loss", "position"), meta.target, times)
+    physics = obj.physics
+    defaults = {s.name: s.default for s in scene.params if s.name in physics}
+    kw = dict(warmup=warmup, max_evals=start_evals, seed=seed)
+    return HeldOutClip(held, obj.clips, start, predict_heldout(problem, physics, **kw), predict_heldout(problem, defaults, **kw))

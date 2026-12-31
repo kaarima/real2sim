@@ -327,3 +327,43 @@ def test_run_clip_leaves_out_a_frame_the_phone_repeated(tmp_path):
     assert np.isfinite(np.delete(raw, REST + 4 - res.release_frame, axis=0)).all()
     assert res.calibration.params["friction"] == pytest.approx(0.5, rel=0.03)
     assert res.calibration.rmse_px < 1.0
+
+
+@pytest.fixture
+def three_pushes(tmp_path):
+    """Three clips of one block (friction 0.5), pushed at 1.6, 2.6 and 2.1 m/s."""
+    pytest.importorskip("cv2")
+    session = tmp_path / "s3"
+    for name, v in [("slide_01", 1.6), ("slide_02", 2.6), ("slide_03", 2.1)]:
+        _draw_clip(session / name, {"friction": 0.5, "initial_velocity": v})
+        meta = ClipMeta(scene="sliding_block", fps=FPS, free=["friction", "initial_velocity"], object="wood_block")
+        meta.save(session / name / "clip.json")
+    _session_view(session)
+    return session
+
+
+def test_run_heldout_predicts_a_third_push_from_two(three_pushes):
+    """Friction from two pushes predicts the third, whose push speed is fitted on its
+    first quarter only; the default friction does much worse on the rest."""
+    from real2sim.calib import SceneView
+    from real2sim.pipeline import run_heldout
+
+    view = SceneView.load(three_pushes / "view.json")
+    res = run_heldout([three_pushes / "slide_01", three_pushes / "slide_02"], three_pushes / "slide_03", view, restarts=0)
+    d = res.to_dict()
+    assert d["calibrated_on"] == ["slide_01", "slide_02"]
+    assert d["physics"]["friction"] == pytest.approx(0.5, rel=0.03)
+    assert d["start"]["initial_velocity"] == pytest.approx(2.1, rel=0.05)
+    assert d["release_frame"] == REST - 1
+    assert d["rmse_future_px"] < 1.5
+    assert d["default_rmse_future_px"] > 5 * d["rmse_future_px"]
+    json.dumps(d)  # fit for heldout.json
+
+
+def test_run_heldout_refuses_to_predict_a_clip_it_was_calibrated_on(three_pushes):
+    from real2sim.calib import SceneView
+    from real2sim.pipeline import run_heldout
+
+    view = SceneView.load(three_pushes / "view.json")
+    with pytest.raises(ValueError, match="among the clips"):
+        run_heldout([three_pushes / "slide_01", three_pushes / "slide_02"], three_pushes / "slide_02", view, restarts=0, max_evals=50)
