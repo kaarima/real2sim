@@ -2,6 +2,28 @@
 
 Newest entry first. Each entry: what was done, decisions, what's next.
 
+## 2026-12-31
+Done
+- `pipeline.run_heldout(clips, heldout, camera)`: calibrates on recorded clips of one
+  object (`run_object`), then predicts another take of it. The take's start is fitted on
+  its first quarter with the physics fixed; the rest is a pure prediction. The same is
+  done with the scene's default physics, the number to beat. On a synthetic session
+  (three pushes of a block, friction 0.5), friction from two pushes predicted the third
+  with 1.0 px future error; the default friction (0.3) gave 37 px.
+- `pipeline.heldout_session(folder)`: leave-one-out over every object with 3 or more
+  takes, `heldout.json` next to each take. `fit_session.py --heldout` prints the table.
+- Capture guide: the three takes of a motion share an `"object"` and start differently.
+- 3 new tests. 253 pass, 10 skipped here.
+
+Decisions
+- Leave-one-out instead of one fixed held-out take: with 3 takes each one gets tested,
+  and no take has to be marked in `clip.json`.
+- Objects with fewer than 3 takes are skipped (one take left to calibrate on is a weak test).
+
+Next
+- M4: the first real session (clips listed in the 2026-12-26 entry), after exams; then
+  `fit_session.py --heldout` on it ticks the real held-out item.
+
 ## 2026-12-30
 Done
 - `Scene.rollout` at a frame rate whose spacing is not a whole number of physics steps.

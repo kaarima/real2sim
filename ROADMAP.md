@@ -28,7 +28,7 @@ Work top to bottom. Each item ends with code that runs and tests that pass. CPU 
 - [x] Held-out validation on synthetic clips (calibrate on two clips, predict a third started differently)
 - [x] `run_clip` / `run_session`: recorded clip folder → release detection → fit → `fit.json`
 - [x] Joint fit of a session's clips of one object (`run_object`, `run_session(joint=True)`)
-- [ ] Held-out validation on the real clips
+- [ ] Held-out validation on the real clips (tooling ready: `run_heldout`, `heldout_session`, `fit_session.py --heldout`; needs the first real session)
 - [x] Fit clips with dropped or repeated frames: frame times from the file's stamps, copied frames left out
 - [x] Slow-motion clips (240 fps) whose frame spacing is not a whole number of sim steps
 - [x] Inclined board for `roll_*` / `slide_*` clips (`"known": {"incline": deg}` in `clip.json`)
