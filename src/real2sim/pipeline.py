@@ -468,3 +468,31 @@ def run_heldout(
     defaults = {s.name: s.default for s in scene.params if s.name in physics}
     kw = dict(warmup=warmup, max_evals=start_evals, seed=seed)
     return HeldOutClip(held, obj.clips, start, predict_heldout(problem, physics, **kw), predict_heldout(problem, defaults, **kw))
+
+
+def heldout_session(
+    folder: str | Path, camera: CameraSpec | SceneView | None = None, *, min_clips: int = 3, **fit
+) -> list[HeldOutClip]:
+    """Leave-one-out held-out validation of a recorded session: every object with
+    ``min_clips`` or more clips has each clip predicted in turn by physics calibrated on
+    the object's others (:func:`run_heldout`), and ``heldout.json`` is written next to
+    that clip's ``clip.json``. Clips naming no object, or objects with too few clips,
+    are skipped. The camera defaults to the session's ``view.json``."""
+    if min_clips < 2:
+        raise ValueError("a held-out clip needs at least one other clip to calibrate on")
+    folder = Path(folder)
+    if camera is None:
+        camera = SceneView.load(folder / "view.json")
+    groups: dict[str, list[Clip]] = {}
+    for c in find_clips(folder):
+        if c.meta.object:
+            groups.setdefault(c.meta.object, []).append(c)
+    results = []
+    for group in groups.values():
+        if len(group) < min_clips:
+            continue
+        for held in group:
+            res = run_heldout([c for c in group if c is not held], held, camera, **fit)
+            (held.path / "heldout.json").write_text(json.dumps(res.to_dict(), indent=2) + "\n")
+            results.append(res)
+    return results

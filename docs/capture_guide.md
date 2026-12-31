@@ -45,7 +45,9 @@ of fiddling later.
 
 For every clip: start recording, wait ~1 s with the object at rest, release it, wait
 until it is at rest again, stop. Record each motion **3 times** (2 for fitting, 1
-held out for validation).
+held out for validation). Give the three takes the same `"object"` in `clip.json`, and
+start them differently (a softer and a harder push, two drop heights): a held-out take
+started like the others tests little.
 
 | clip | what to do | known quantities to note |
 |---|---|---|
@@ -189,7 +191,13 @@ Then fit every clip of the session (writes `fit.json` next to each `clip.json`):
 ```
 python experiments/fit_session.py data/real/s1            # each clip alone
 python experiments/fit_session.py data/real/s1 --joint    # clips of one object together
+python experiments/fit_session.py data/real/s1 --heldout  # each take predicted from the others
 ```
+
+`--heldout` writes `heldout.json` next to each take of an object with 3 or more takes:
+the physics comes from the other takes, the take's own start from its first quarter, and
+`rmse_future_px` is the error on the rest, next to `default_rmse_future_px` with the
+scene's default physics. On a synthetic block the two were 1.0 px and 37 px.
 
 `calibrate_from_frames(frames, fps, scene, view, ...)` then maps the tracked pixels
 into the simulator's camera before fitting. Without a board, use

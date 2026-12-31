@@ -367,3 +367,21 @@ def test_run_heldout_refuses_to_predict_a_clip_it_was_calibrated_on(three_pushes
     view = SceneView.load(three_pushes / "view.json")
     with pytest.raises(ValueError, match="among the clips"):
         run_heldout([three_pushes / "slide_01", three_pushes / "slide_02"], three_pushes / "slide_02", view, restarts=0, max_evals=50)
+
+
+def test_heldout_session_predicts_each_clip_from_the_others(three_pushes, tmp_path):
+    """Each of the three pushes is predicted from the other two; an object with fewer
+    clips than ``min_clips`` is skipped."""
+    from real2sim.pipeline import heldout_session
+
+    _draw_clip(three_pushes / "lone", {"friction": 0.25, "initial_velocity": 2.0})
+    ClipMeta(scene="sliding_block", fps=FPS, free=["friction", "initial_velocity"], object="felt_block").save(three_pushes / "lone" / "clip.json")
+    results = heldout_session(three_pushes, restarts=0)
+    assert sorted(r.clip.path.name for r in results) == ["slide_01", "slide_02", "slide_03"]
+    assert not (three_pushes / "lone" / "heldout.json").exists()
+    for name in ["slide_01", "slide_02", "slide_03"]:
+        d = json.loads((three_pushes / name / "heldout.json").read_text())
+        assert name not in d["calibrated_on"] and len(d["calibrated_on"]) == 2
+        assert d["rmse_future_px"] < 1.5 < d["default_rmse_future_px"]
+    with pytest.raises(ValueError, match="at least one other"):
+        heldout_session(three_pushes, min_clips=1)
