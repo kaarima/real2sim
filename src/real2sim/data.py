@@ -6,7 +6,9 @@ import json
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from .scenes import get_scene
+import numpy as np
+
+from .scenes import Scene, TwoLinkArm, get_scene
 from .tracking import ColorSpec
 
 
@@ -30,6 +32,7 @@ class ClipMeta:
     tracker: str | None = None  # "marker", "appearance" or "background"; None: appearance if point, else marker
     downscale: int | None = None  # shrink frames by this factor while reading; None: only if the clip won't fit in memory
     target: str | None = None  # the scene's site the tracker follows ("center" for a plain can); None: the marker
+    command: str | None = None  # an arm take: the joint targets it was sent, a CSV in the clip folder (read_command)
     notes: str = ""
 
     def validate(self) -> None:
@@ -57,6 +60,11 @@ class ClipMeta:
             raise ValueError("downscale must be a whole number >= 1")
         if self.tracker == "appearance" and self.point is None:
             raise ValueError('tracker "appearance" needs "point": the pixel to follow in frame 0')
+        if self.command is not None:
+            if not isinstance(scene, TwoLinkArm):
+                raise ValueError(f'"command" is for arm takes (two_link_arm), not {self.scene}')
+            if Path(self.command).name != self.command:
+                raise ValueError('"command" is a file name in the clip folder, e.g. "command.csv"')
 
     @property
     def tracker_name(self) -> str:
@@ -112,6 +120,13 @@ class Clip:
         folder = Path(folder)
         return cls(path=folder, meta=ClipMeta.load(folder / "clip.json"))
 
+    def scene(self) -> Scene:
+        """The scene to fit: the arm following the take's own ``command`` file when
+        clip.json names one, else the scene as it is."""
+        if self.meta.command is None:
+            return get_scene(self.meta.scene)
+        return TwoLinkArm.with_command(*read_command(self.path / self.meta.command))
+
     def require_video(self) -> Path:
         """``video.mp4``, or a FileNotFoundError that says what is in the folder instead
         (a phone names its files IMG_1234.MOV or VID_20270115.mp4)."""
@@ -153,6 +168,33 @@ class Clip:
         factor = self.read_factor()
         frames, _ = read_video(self.video, max_frames=self.meta.end_frame, factor=factor)
         return frames[self.meta.start_frame or 0 :], self.meta.fps, factor
+
+
+COMMAND_COLUMNS = {("t", "q1", "q2"): 1.0, ("t", "q1_deg", "q2_deg"): np.pi / 180}
+
+
+def read_command(path: str | Path) -> tuple[np.ndarray, np.ndarray]:
+    """An arm take's command log: a CSV whose header is ``t,q1,q2`` (seconds, radians) or
+    ``t,q1_deg,q2_deg`` (degrees, as many arm tools log them), one row per command sent.
+    Returns (times, n x 2 targets in radians). Time 0 can be anything (a clock reading):
+    the first row is taken as the moment the arm was sent moving."""
+    path = Path(path)
+    if not path.is_file():
+        raise FileNotFoundError(f"{path}: no command file; clip.json's \"command\" names it")
+    lines = [ln.strip() for ln in path.read_text().splitlines() if ln.strip() and not ln.startswith("#")]
+    if not lines:
+        raise ValueError(f"{path}: empty")
+    header = tuple(c.strip().lower() for c in lines[0].split(","))
+    if header not in COMMAND_COLUMNS:
+        want = " or ".join(",".join(h) for h in COMMAND_COLUMNS)
+        raise ValueError(f"{path}: the first line should be {want}, got {lines[0]!r}")
+    try:
+        rows = np.array([[float(v) for v in ln.split(",")] for ln in lines[1:]], float)
+    except ValueError as e:
+        raise ValueError(f"{path}: {e}") from None
+    if rows.ndim != 2 or rows.shape[1] != 3:
+        raise ValueError(f"{path}: every row needs 3 values (t, q1, q2)")
+    return rows[:, 0], rows[:, 1:] * COMMAND_COLUMNS[header]
 
 
 def find_clips(root: str | Path) -> list[Clip]:

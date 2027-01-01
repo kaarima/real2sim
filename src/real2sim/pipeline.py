@@ -196,7 +196,7 @@ def run_clip(
         free.append(TIME_OFFSET)
     times = _release_times(clip, start, len(track.raw))
     cal = calibrate_from_track(
-        track, meta.fps, get_scene(meta.scene), camera, free, meta.known, image_size=(w, h), target=meta.target,
+        track, meta.fps, clip.scene(), camera, free, meta.known, image_size=(w, h), target=meta.target,
         times=times, **fit,
     )
     return ClipFit(clip=clip, calibration=cal, release_frame=int(start), detected=detected)
@@ -347,13 +347,14 @@ def run_object(
     scene = get_scene(scenes.pop())
     problems, tracks, starts, detected = [], [], [], []
     for clip in clips:
+        clip_scene = clip.scene()  # an arm take follows its own command
         track, start, det, size = _track_clip(clip, rest_frames)
         free = list(clip.meta.free)
         if fit_time_offset and TIME_OFFSET not in free:
             free.append(TIME_OFFSET)
         times = _release_times(clip, start, len(track.raw))
         meta = clip.meta
-        problems.append(make_problem(track, meta.fps, scene, camera, free, meta.known, size, loss, meta.target, times))
+        problems.append(make_problem(track, meta.fps, clip_scene, camera, free, meta.known, size, loss, meta.target, times))
         tracks.append(track)
         starts.append(start)
         detected.append(det)
@@ -456,7 +457,7 @@ def run_heldout(
         raise ValueError(f"held-out clip is a {held.meta.scene}, the others a {obj.clips[0].meta.scene}")
     if any(c.path.resolve() == held.path.resolve() for c in obj.clips):
         raise ValueError(f"{held.path.name} is among the clips it would be calibrated on")
-    scene = get_scene(held.meta.scene)
+    scene = held.scene()
     track, start, _, size = _track_clip(held, rest_frames)
     free = list(held.meta.free)
     if TIME_OFFSET not in free:

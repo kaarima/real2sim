@@ -123,3 +123,47 @@ def test_check_session_reports_a_broken_clip_and_goes_on(tmp_path, capsys, monke
     assert "== drop_01\n   can't check:" in out and "not valid JSON" in out
     assert "== drop_02\n   can't check:" in out and "no video.mp4" in out
     assert "0 of 2 clips OK" in out
+
+
+def test_read_command_in_radians_and_degrees(tmp_path):
+    from real2sim.data import read_command
+
+    (tmp_path / "rad.csv").write_text("t,q1,q2\n10.0,0.1,-0.2\n10.5,0.3,0.0\n")
+    t, q = read_command(tmp_path / "rad.csv")
+    np.testing.assert_allclose(t, [10.0, 10.5])
+    np.testing.assert_allclose(q, [[0.1, -0.2], [0.3, 0.0]])
+    (tmp_path / "deg.csv").write_text("# logged by the arm\nt, q1_deg, q2_deg\n0,90,-45\n0.02,0,0\n")
+    _, q = read_command(tmp_path / "deg.csv")
+    np.testing.assert_allclose(q[0], [np.pi / 2, -np.pi / 4])
+
+
+@pytest.mark.parametrize(
+    "text, msg", [("", "empty"), ("time,a,b\n0,0,0\n", "first line"), ("t,q1,q2\n0,0\n", "3 values"), ("t,q1,q2\n0,x,0\n", "x")]
+)
+def test_read_command_says_what_is_wrong(tmp_path, text, msg):
+    from real2sim.data import read_command
+
+    (tmp_path / "c.csv").write_text(text)
+    with pytest.raises(ValueError, match=msg):
+        read_command(tmp_path / "c.csv")
+
+
+def test_command_only_for_arm_takes_and_as_a_file_name():
+    with pytest.raises(ValueError, match="arm takes"):
+        ClipMeta(scene="pendulum", fps=30, free=["damping"], command="command.csv").validate()
+    with pytest.raises(ValueError, match="file name"):
+        ClipMeta(scene="two_link_arm", fps=30, free=["kp"], command="../command.csv").validate()
+
+
+def test_clip_scene_follows_the_take_command(tmp_path):
+    from real2sim.data import Clip
+
+    ClipMeta(scene="two_link_arm", fps=30, free=["kp"], command="command.csv").save(tmp_path / "clip.json")
+    clip = Clip.open(tmp_path)
+    with pytest.raises(FileNotFoundError, match="command"):
+        clip.scene()
+    (tmp_path / "command.csv").write_text("t,q1,q2\n5,0.2,0.1\n6,0.4,0.1\n")
+    scene = clip.scene()
+    assert scene.command(0.5) == pytest.approx((0.3, 0.1))
+    ClipMeta(scene="two_link_arm", fps=30, free=["kp"]).save(tmp_path / "clip.json")
+    assert Clip.open(tmp_path).scene().table is None

@@ -385,3 +385,48 @@ def test_heldout_session_predicts_each_clip_from_the_others(three_pushes, tmp_pa
         assert d["rmse_future_px"] < 1.5 < d["default_rmse_future_px"]
     with pytest.raises(ValueError, match="at least one other"):
         heldout_session(three_pushes, min_clips=1)
+
+
+def _arm_command(n=61):
+    """A command log as an arm tool writes it: a clock that doesn't start at 0, degrees."""
+    t = 100.0 + np.arange(n) / 30.0
+    s = t - t[0]
+    q1 = 20.0 + 35.0 * np.sin(2 * np.pi * 0.7 * s)
+    q2 = -30.0 + 20.0 * (1 - np.cos(2 * np.pi * 0.9 * s))
+    return t, np.stack([q1, q2], axis=1)
+
+
+def test_run_clip_fits_an_arm_take_that_follows_its_own_command(tmp_path):
+    pytest.importorskip("cv2")
+    from real2sim.pipeline import run_clip
+    from real2sim.scenes import TwoLinkArm
+    from real2sim.tracking import write_video
+
+    t, q_deg = _arm_command()
+    truth = {"kp": 30.0, "damping": 0.15}
+    known = {"mass1": 0.5, "mass2": 0.3, "link1": 0.28, "link2": 0.33}
+    scene = TwoLinkArm.with_command(t, np.radians(q_deg))
+    cam = scene.default_camera
+    n = REST + 60
+    offset = -(REST - 1 + SUBFRAME) / FPS
+    world = Problem(scene, np.zeros((n, 3)), free=[], fps=FPS).predict({**truth, **known, TIME_OFFSET: offset})
+    px = project(cam, world, W, H)
+    yy, xx = np.mgrid[0:H, 0:W] + 0.5
+    frames = np.full((n, H, W, 3), 170, np.uint8)
+    for f, (u, v) in zip(frames, px):
+        f[(xx - u) ** 2 + (yy - v) ** 2 <= 25] = (220, 30, 30)
+    folder = tmp_path / "arm_01"
+    folder.mkdir()
+    write_video(frames, folder / "video.mp4", FPS)
+    rows = "\n".join(f"{a:.4f},{b:.4f},{c:.4f}" for a, b, c in zip(t, *q_deg.T))
+    (folder / "command.csv").write_text("t,q1_deg,q2_deg\n" + rows + "\n")
+    ClipMeta(scene="two_link_arm", fps=FPS, known=known, free=["kp", "damping"], command="command.csv").save(
+        folder / "clip.json"
+    )
+
+    res = run_clip(folder, cam, max_evals=300)
+    assert res.detected and res.release_frame == REST - 1
+    assert res.calibration.params["kp"] == pytest.approx(30.0, rel=0.05)
+    assert res.calibration.params["damping"] == pytest.approx(0.15, rel=0.1)
+    assert res.time_offset == pytest.approx(-SUBFRAME / FPS, abs=0.15 / FPS)
+    assert res.calibration.rmse_px < 1.0
