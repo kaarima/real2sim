@@ -170,7 +170,8 @@ def test_start_parameters_are_scene_parameters_and_physics_is_the_rest(name):
     scene = SCENES[name]
     names = [s.name for s in scene.params]
     assert set(scene.start) <= set(names)
-    assert scene.physics() == [n for n in names if n not in scene.start]
+    assert set(scene.geometry) <= set(names)
+    assert scene.physics() == [n for n in names if n not in scene.start and n not in scene.geometry]
 
 
 def test_start_parameters_describe_the_launch():
@@ -214,3 +215,53 @@ def test_rollout_samples_at_the_frame_times_when_fps_does_not_divide_the_step(na
     for k in range(3):
         ref = np.interp(traj.t, fine.t, fine.pos[:, k])
         assert traj.pos[:, k] == pytest.approx(ref, abs=1e-6)
+
+
+def test_arm_default_unchanged_by_link_params():
+    scene = get_scene("two_link_arm")
+    a = scene.rollout(duration=0.5)
+    b = scene.rollout({"link1": 0.3, "link2": 0.3}, duration=0.5)
+    np.testing.assert_allclose(a.pos, b.pos)
+    assert "link1" not in scene.physics() and "kp" in scene.physics()
+
+
+def test_arm_link_lengths_move_the_marker():
+    from real2sim.scenes import TwoLinkArm
+
+    scene = TwoLinkArm.with_command([0.0, 1.0], np.zeros((2, 2)))
+    model, data, _ = scene.build({"link1": 0.25, "link2": 0.4})
+    # at the first targets (both joints at 0) the arm points straight out along +x
+    np.testing.assert_allclose(data.site_xpos[model.site("marker").id], [0.65, 0.0, scene.base_height], atol=1e-9)
+
+
+def test_arm_follows_recorded_command_from_its_first_pose():
+    from real2sim.scenes import TwoLinkArm
+
+    t = np.linspace(2.0, 4.0, 41)  # a log that doesn't start at 0
+    q = np.stack([0.3 + 0.4 * np.sin(2 * (t - 2.0)), -0.5 + 0.2 * (t - 2.0)], axis=1)
+    scene = TwoLinkArm.with_command(t, q)
+    assert scene.command(0.0) == pytest.approx(tuple(q[0]))
+    assert scene.command(10.0) == pytest.approx(tuple(q[-1]))  # held after the log ends
+    traj = scene.rollout({"kp": 60.0, "damping": 0.2}, duration=2.0)
+    np.testing.assert_allclose(traj.qpos[0], q[0])  # starts at rest at the first targets
+    cmd = np.array([scene.command(ti) for ti in traj.t])
+    assert np.sqrt(np.mean((traj.qpos - cmd) ** 2)) < 0.1
+    # a different command gives a different motion: the table is really used
+    other = get_scene("two_link_arm").rollout({"kp": 60.0, "damping": 0.2}, duration=2.0)
+    assert np.abs(other.pos - traj.pos).max() > 0.05
+
+
+@pytest.mark.parametrize(
+    "times, targets, msg",
+    [
+        ([0.0], np.zeros((1, 2)), "at least 2"),
+        ([0.0, 1.0], np.zeros((2, 3)), "2 x 2"),
+        ([0.0, 0.0], np.zeros((2, 2)), "increase"),
+        ([0.0, np.nan], np.zeros((2, 2)), "missing"),
+    ],
+)
+def test_arm_rejects_bad_commands(times, targets, msg):
+    from real2sim.scenes import TwoLinkArm
+
+    with pytest.raises(ValueError, match=msg):
+        TwoLinkArm.with_command(times, targets)

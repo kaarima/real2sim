@@ -16,7 +16,7 @@ from __future__ import annotations
 import functools
 import math
 from dataclasses import dataclass, field
-from typing import Callable, Iterable, Mapping
+from typing import Callable, Iterable, Mapping, Sequence
 
 import mujoco
 import numpy as np
@@ -159,6 +159,8 @@ class Scene:
     # angle) rather than the object itself: they change from clip to clip, the rest is
     # the physics a calibration should carry over.
     start: tuple[str, ...] = ()
+    # Sizes measured with a ruler (an arm's link lengths): given in clip.json, not physics.
+    geometry: tuple[str, ...] = ()
     default_duration: float = 2.0
     default_camera: CameraSpec = CameraSpec()
     timestep: float = TIMESTEP
@@ -168,8 +170,9 @@ class Scene:
         return {s.name: s.default for s in self.params}
 
     def physics(self) -> list[str]:
-        """Names of the parameters that describe the object (everything but ``start``)."""
-        return [s.name for s in self.params if s.name not in self.start]
+        """Names of the parameters that describe the object (everything but ``start`` and
+        ``geometry``)."""
+        return [s.name for s in self.params if s.name not in self.start and s.name not in self.geometry]
 
     def site(self, target: str | None = None) -> str:
         """The site to track: ``target`` if given (checked against ``targets``), else ``tracked``."""
@@ -554,45 +557,84 @@ class Pendulum(Scene):
 
 
 class TwoLinkArm(Scene):
-    """A planar 2-link arm with position servos following a known sinusoidal command."""
+    """A planar 2-link arm with position servos following a known joint command.
+
+    By default the command is a fixed sinusoid (the synthetic clips). A real arm's take
+    brings its own: the joint targets it was sent, as a table of times and angles
+    (:meth:`with_command`). The arm then starts at rest at the table's first targets.
+    ``link1`` / ``link2`` are the distances from joint to joint and from the second joint
+    to the tracked point; they are measured with a ruler, not fitted.
+    """
 
     name = "two_link_arm"
     tracked = "marker"
     default_duration = 3.0
-    link_length = 0.3
     base_height = 0.8
     params = (
         ParamSpec("mass1", 0.5, 0.05, 3.0, log=True, unit="kg"),
         ParamSpec("mass2", 0.3, 0.05, 3.0, log=True, unit="kg"),
         ParamSpec("damping", 0.05, 1e-3, 1.0, log=True, unit="N m s/rad"),
         ParamSpec("kp", 10.0, 1.0, 100.0, log=True, unit="N m/rad"),
+        ParamSpec("link1", 0.3, 0.05, 1.0, unit="m"),
+        ParamSpec("link2", 0.3, 0.05, 1.0, unit="m"),
     )
+    geometry = ("link1", "link2")
     default_camera = CameraSpec(pos=(0.1, -1.7, 0.75), lookat=(0.1, 0.0, 0.65))
 
-    @staticmethod
-    def command(t: float) -> tuple[float, float]:
-        """Joint targets (rad): a known, fairly rich excitation."""
+    def __init__(self, times: Sequence[float] | None = None, targets: np.ndarray | None = None):
+        if (times is None) != (targets is None):
+            raise ValueError("give both the command's times and its joint targets, or neither")
+        self.table: tuple[np.ndarray, np.ndarray] | None = None
+        if times is not None:
+            t = np.asarray(times, float)
+            q = np.asarray(targets, float)
+            if t.ndim != 1 or len(t) < 2:
+                raise ValueError("the command needs at least 2 rows")
+            if q.shape != (len(t), 2):
+                raise ValueError(f"joint targets should be {len(t)} x 2 (q1, q2), got {q.shape}")
+            if not np.all(np.isfinite(t)) or not np.all(np.isfinite(q)):
+                raise ValueError("the command has missing or non-numeric values")
+            if np.any(np.diff(t) <= 0):
+                raise ValueError("the command's times must increase")
+            # time 0 is the first command: the moment the arm is sent moving
+            self.table = (t - t[0], q)
+
+    @classmethod
+    def with_command(cls, times: Sequence[float], targets: np.ndarray) -> "TwoLinkArm":
+        """An arm that follows a recorded command (times in s, targets in rad, n x 2)."""
+        return cls(times, targets)
+
+    def command(self, t: float) -> tuple[float, float]:
+        """Joint targets (rad) at time ``t``: the recorded table (held at its ends), else a
+        known, fairly rich excitation."""
+        if self.table is not None:
+            times, q = self.table
+            return float(np.interp(t, times, q[:, 0])), float(np.interp(t, times, q[:, 1]))
         q1 = 0.8 * math.sin(2 * math.pi * 0.5 * t)
         q2 = 0.6 * math.sin(2 * math.pi * 0.8 * t + 0.5)
         return q1, q2
 
+    def _init(self, model, data, p):
+        if self.table is not None:
+            data.qpos[:2] = self.table[1][0]
+
     def _body(self, p):
-        L = self.link_length
+        L1, L2 = p["link1"], p["link2"]
         return f"""
     <body name="base" pos="0 0 {self.base_height}">
       <geom type="cylinder" size="0.03 0.03" quat="0.70710678 0.70710678 0 0" material="body"
             contype="0" conaffinity="0"/>
       <body name="link1">
         <joint name="j1" type="hinge" axis="0 1 0" damping="{p['damping']}"/>
-        <geom type="capsule" fromto="0 0 0 {L} 0 0" size="0.015" mass="{p['mass1']}" material="body"
+        <geom type="capsule" fromto="0 0 0 {L1} 0 0" size="0.015" mass="{p['mass1']}" material="body"
               contype="0" conaffinity="0"/>
-        <body name="link2" pos="{L} 0 0">
+        <body name="link2" pos="{L1} 0 0">
           <joint name="j2" type="hinge" axis="0 1 0" damping="{p['damping']}"/>
-          <geom type="capsule" fromto="0 0 0 {L} 0 0" size="0.012" mass="{p['mass2']}" material="body"
+          <geom type="capsule" fromto="0 0 0 {L2} 0 0" size="0.012" mass="{p['mass2']}" material="body"
                 contype="0" conaffinity="0"/>
-          <geom name="marker_geom" type="sphere" pos="{L} 0 0" size="0.022" material="marker" mass="0"
+          <geom name="marker_geom" type="sphere" pos="{L2} 0 0" size="0.022" material="marker" mass="0"
                 contype="0" conaffinity="0"/>
-          <site name="marker" pos="{L} 0 0" size="0.005"/>
+          <site name="marker" pos="{L2} 0 0" size="0.005"/>
         </body>
       </body>
     </body>"""
