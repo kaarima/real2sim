@@ -55,7 +55,39 @@ started like the others tests little.
 | `drop_*` | Drop a ball (tennis/ping-pong/rubber) from 0.5–1 m next to the ruler, let it bounce until it stops. Use 120/240 fps if available. | mass, diameter, drop height |
 | `roll_*` | Roll a can / cylinder across the floor or a slightly inclined board, its end cap facing the camera. Marker near the rim of that end cap, or none with `"tracker": "background"` and `"target": "center"`. | mass, radius, incline angle |
 | `pendulum_*` | A weight (keys, bottle) on a string from a fixed hook, released from ~45°, recorded for ≥ 10 s. Marker on the weight. | string length (pivot → centre of weight), mass |
-| `arm_*` | (optional) Any robot arm or a 2-link Lego/cardboard arm moving in a vertical plane; marker on the end effector. | link lengths, commanded trajectory if any |
+| `arm_*` | A robot arm whose base stays still, moving two joints in a vertical plane that faces the camera; marker on the end effector. See [Arm takes](#arm-takes). | link lengths, the command log (`command.csv`) |
+
+## Arm takes
+
+A robot arm (a desktop 5/6-axis arm, or a 2-link Lego/cardboard arm with hobby servos)
+is fitted as the planar 2-link arm: the shoulder and elbow move, every other joint stays
+locked. What comes out is the servo gain (`kp`), the joint damping and, less well, the
+link masses.
+
+- **Plane**: the two moving joints' axes point at the phone, so the arm moves in a plane
+  facing it. Camera ~1.5–2 m away, the whole reach in the frame.
+- **Lengths**: `link1` = shoulder axis → elbow axis, `link2` = elbow axis → marker centre,
+  with a ruler, to the millimetre. They go in `"known"`.
+- **Command log**: save the joint targets the arm was sent, one row per command, as
+  `command.csv` next to `video.mp4`: header `t,q1,q2` (seconds, radians) or
+  `t,q1_deg,q2_deg` (degrees). `t` can be any clock; the first row is when the arm was
+  sent moving. q1 is the shoulder angle from horizontal, q2 the elbow angle relative to
+  the upper link, both counter-clockwise as the phone sees them.
+- **Motion**: the arm rests ~1 s at the first targets, then follows the log for at least
+  3 s. Smooth targets (sines, 0.5–1 Hz, 20–40° swings) are enough. On a synthetic 1.5 s
+  take the gain, the damping and the moment of the start traded off against each other
+  (damping 25 % off); 2 s brought them within 0.1 %.
+- **Masses**: weigh the links if you can take them off; otherwise leave `mass1`/`mass2`
+  free and expect wide intervals.
+
+```json
+{"scene": "two_link_arm", "fps": 30, "command": "command.csv",
+ "known": {"link1": 0.28, "link2": 0.33, "mass1": 0.5, "mass2": 0.3},
+ "free": ["kp", "damping"], "object": "arm"}
+```
+
+Record three takes with different commands: `fit_session.py --heldout` then checks that the
+gain and damping from two of them predict the third.
 
 ## Which tracker
 

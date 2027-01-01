@@ -2,6 +2,33 @@
 
 Newest entry first. Each entry: what was done, decisions, what's next.
 
+## 2027-01-01
+Done
+- The 2-link arm can follow a recorded command: `TwoLinkArm.with_command(times, targets)`
+  interpolates the joint targets (held at the log's ends) and starts the arm at rest at
+  the first ones. Link lengths are parameters now (`link1`, `link2`, default 0.3 m), so a
+  real arm's measured lengths go in `"known"`.
+- `Scene.geometry`: measured sizes, left out of `physics()` like the start parameters, so
+  a joint fit never shares or "calibrates" a link length.
+- `clip.json` `"command": "command.csv"` and `data.read_command()`: header `t,q1,q2`
+  (radians) or `t,q1_deg,q2_deg`, any clock. `Clip.scene()` gives the arm with that
+  command; `run_clip`, `run_object` and `run_heldout` use it.
+- Synthetic arm take (320×240, 30 fps, 2 s, command logged in degrees from t = 100 s):
+  kp 30.02 for 30, damping 0.1499 for 0.15, start within 0.01 frame, 0.12 px rms.
+- Capture guide: "Arm takes" section (plane, lengths, log format, motion, an example
+  `clip.json`). 15 new tests, 268 pass, 10 skipped here.
+
+Decisions
+- One take, one command: the log lives in the clip folder, not in `clip.json`, so a tool
+  can write it while the arm moves.
+- Degrees accepted by header name, since many arm tools log degrees.
+- The take needs ≥ 2 s of motion (guide asks for 3): on a 1.5 s synthetic take the gain,
+  damping and start time traded off and damping came out 25 % off.
+
+Next
+- First real session after exams, now with 3 optional `arm_*` takes and their
+  `command.csv` (same arm, three different commands) for when the real-arm work starts.
+
 ## 2026-12-31
 Done
 - `pipeline.run_heldout(clips, heldout, camera)`: calibrates on recorded clips of one
